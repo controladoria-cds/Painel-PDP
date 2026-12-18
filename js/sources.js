@@ -102,7 +102,8 @@ export const SPECS = [
     map(d) {
       const dt = DT(d.DTEMISSAO);
       if (!dt) return null;
-      return [{ filial: COD(d.CDFILIAL), nf: COD(d.CDNF), nfRef: COD(d.CDNFREF), dt, ref: dt.slice(0, 10), cliente: S(d.NMCLIENTE),
+      const ent = DT(d.DTENTRADASAIDA);
+      return [{ filial: COD(d.CDFILIAL), nf: COD(d.CDNF), nfRef: COD(d.CDNFREF), placa: PLACA(d.CDPLACA), dtEntrada: ent, dt, ref: dt.slice(0, 10), cliente: S(d.NMCLIENTE),
         motivo: COD(d.CDMOTIVO), dsMotivo: S(d.DSMOTIVODEVOLUCAO), item: COD(d.CDITEM), nmItem: S(d.NMITEM), peso: NUM(d.QTPESO) }];
     },
   },

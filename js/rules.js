@@ -207,18 +207,26 @@ export function devolucoes(data, mes) {
   });
   // Vínculo devolução → auditoria: NF (ou NF ref) → OE no Expedido → auditoria da OE até 30 dias antes da devolução
   let kgAud = 0, kgSemAud = 0, kgSemOe = 0;
-  const temExp = cobre(data, "exp", mes) && cobre(data, "aud", mes);
+  const temExp = cobre(data, "exp", mes) && (cobre(data, "aud", mes) || cobre(data, "waud", mes));
+  const audW = new Map(); for (const w of data.waud || []) if (w.oe) (audW.get(w.oe) || audW.set(w.oe, []).get(w.oe)).push(w.ref); // auditorias WYMS por OE
   // Sem OE pela NF: LFTG0171 (NF, NF ref, item) → WYMS Devolução física (NF/item → carga) → pesagem da placa → OE da expedição
   const cargaOe = (data.devfis || []).length && (data.balanca || []).length ? cargaOePorPesagem(data) : null, cargasDaNf = new Map();
   if (cargaOe) for (const f of data.devfis) if (f.nf && f.carga && cargaOe.has(f.carga)) (cargasDaNf.get(f.nf) || cargasDaNf.set(f.nf, []).get(f.nf)).push(f);
   let viaPesagem = 0;
-  const oeViaWyms = (r) => { for (const nf of [r.nf, r.nfRef]) { const fs = cargasDaNf.get(nf); if (!fs) continue; const f = fs.find((x) => x.item === r.item) || fs[0]; return cargaOe.get(f.carga); } return null; };
+  const devPorPlaca = new Map(); // placa → pesagens de devolução com carga ligada a uma OE
+  if (cargaOe) for (const w of data.balanca) if (w.placa && w.op?.startsWith("DEV") && cargaOe.has(w.carga)) (devPorPlaca.get(w.placa) || devPorPlaca.set(w.placa, []).get(w.placa)).push(w);
+  const oeViaPlaca = (r) => { // placa + data de entrada da devolução ≈ pesagem de devolução da placa (até 2 dias)
+    const alvo = Date.parse((r.dtEntrada || r.dt).replace(" ", "T")); let melhor = null, dist = 2 * 864e5 + 1;
+    for (const w of devPorPlaca.get(r.placa) || []) { const x = Math.abs(Date.parse(w.dt.replace(" ", "T")) - alvo); if (x < dist) { dist = x; melhor = w; } }
+    return melhor ? cargaOe.get(melhor.carga) : null;
+  };
+  const oeViaWyms = (r) => { for (const nf of [r.nf, r.nfRef]) { const fs = cargasDaNf.get(nf); if (!fs) continue; const f = fs.find((x) => x.item === r.item) || fs[0]; return cargaOe.get(f.carga); } return r.placa ? oeViaPlaca(r) : null; };
   if (temExp) for (const r of rows) {
     let oe = oeDaNf(I, r);
     if (!oe && cargaOe) { oe = oeViaWyms(r); if (oe) viaPesagem++; }
     const kg = r.peso ?? 0;
     if (!oe) { kgSemOe += kg; continue; }
-    const auditada = (I.audPorOe.get(oe) || []).some((d) => d <= r.ref && dias(d, r.ref) <= JANELA_DEV_AUDITORIA_DIAS);
+    const auditada = [...(I.audPorOe.get(oe) || []), ...(audW.get(oe) || [])].some((d) => d <= r.ref && dias(d, r.ref) <= JANELA_DEV_AUDITORIA_DIAS);
     if (auditada) kgAud += kg; else kgSemAud += kg;
   }
   return {
@@ -226,7 +234,7 @@ export function devolucoes(data, mes) {
     itens: m((r) => r.item, rotulo("item", "nmItem")),
     motivos: m((r) => r.motivo, rotulo("motivo", "dsMotivo")),
     clientes, serie: serieDiaria(data, mes),
-    vinculo: temExp ? { estado: "ok", kgAud, kgSemAud, kgSemOe, viaPesagem } : { estado: "sem-base", motivo: "Expedido Mês e Check List Auditoria precisam cobrir a competência" },
+    vinculo: temExp ? { estado: "ok", kgAud, kgSemAud, kgSemOe, viaPesagem } : { estado: "sem-base", motivo: "Expedido Mês e uma base de auditoria (HashData ou WYMS) precisam cobrir a competência" },
   };
 }
 
