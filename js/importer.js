@@ -4,9 +4,6 @@ import { lerAba, lerLinhas } from "./sources.js";
 import { blocosDe, linhasCsv } from "./csv.js";
 import { mesclar, carregar, gravar } from "./store.js";
 
-/** Exportação dividida em partes: "LFTG0171 (1)", "LFTG0171 (2)", "...0406107W - 3". */
-export const ehParte = (nome) => /(\(\d{1,2}\)|\s-\s*\d{1,2})\s*$/.test(nome.replace(/\.[^.]+$/, ""));
-
 async function sha256(buf) {
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", buf));
   return [...h].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -30,7 +27,7 @@ export async function importar(files, XLSX, aoProgredir = () => {}) {
         const r = csv ? await lerLinhas(linhasCsv(blocosDe(f))) : lerAba(XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, raw: true, defval: null, blankrows: false }));
         if (!r) continue;
         reconhecida = true;
-        const m = mesclar(dados[r.fonte], { hash: `${hash}:${aba}`, arquivo: f.name, aba, em: new Date().toISOString(), parte: ehParte(f.name), header: r.header, dim: r.dim,
+        const m = mesclar(dados[r.fonte], { hash: `${hash}:${aba}`, arquivo: f.name, aba, em: new Date().toISOString(), header: r.header, dim: r.dim,
           lidas: r.lidas, aceitas: r.aceitas, rejeitadas: r.rejeitadas, rejeicoes: r.rejeicoes, min: r.min, max: r.max, registros: r.registros });
         if (m.duplicado) { relatorio.push({ arquivo: f.name, aba, fonte: r.fonte, nome: r.nome, status: "repetido", lidas: r.lidas }); continue; }
         await gravar(r.fonte, { rows: m.rows, arquivos: m.arquivos });
