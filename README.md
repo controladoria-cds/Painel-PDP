@@ -6,7 +6,7 @@
 - **Demonstração:** *Ver com dados fictícios* mostra o painel sem planilha.
 - **Menu lateral:** Visão geral (resumo de todos os processos), Auditorias e produtividade, Anomalias de expedição, Devoluções, Testes de aderência, Pré-frio e amostragem, Fontes e conferência.
 - **Fontes (.xlsx/.xlsm):** Expedido Mês, Check List Auditoria/Erros/Teste de Aderência, Amostragem, Pré-frio, LFTG0171, LEMG0148, Base Itens, Custo Item, Frete viagem Placa OE. Reconhecidas pelo cabeçalho.
-- **Teste local:** `node --test tests/` (Node 22+). Rodar o site: `python -m http.server 8123` na raiz e abrir `http://127.0.0.1:8123`.
+- **Teste local:** `node --test` (Node 22+). Rodar o site: `python -m http.server 8123` na raiz e abrir `http://127.0.0.1:8123`.
 - **Publicar:** push na `main` roda os testes e publica (Settings → Pages → Source: GitHub Actions).
 - **Regras e pendências:** `REGRAS.md`. **Contexto:** `PRODUCT.md`, `DESIGN.md`.
 - **Fora desta versão:** CSVs WYMS (461 MB), rondas, HashData × WYMS, reconciliação com o Excel.
