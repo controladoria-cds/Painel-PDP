@@ -282,3 +282,15 @@ export function resumoFontes(data) {
     return { id, linhas: rows.length, min: refs[0] ?? null, max: refs.at(-1) ?? null, cadastro: CADASTROS.includes(id) };
   });
 }
+
+/** Bases que param mais de 7 dias antes do fim da competência (ou do dado mais novo): explica mês vazio. Mesma regra do legado (stale_bases). */
+export function basesParadas(data, mes) {
+  const ult = {};
+  let novo = "";
+  for (const id of PERIODICAS) for (const r of data[id] || []) { const d = r.ref.slice(0, 10); if (d > (ult[id] || "")) ult[id] = d; if (d > novo) novo = d; }
+  if (!novo) return [];
+  const fimMes = new Date(Date.UTC(+mes.slice(0, 4), +mes.slice(5, 7), 0)).toISOString().slice(0, 10);
+  const fim = fimMes < novo ? fimMes : novo;
+  const limite = new Date(Date.parse(fim) - 7 * 864e5).toISOString().slice(0, 10);
+  return Object.entries(ult).filter(([, d]) => d < limite).sort((a, b) => a[1].localeCompare(b[1])).map(([id, ate]) => ({ id, ate }));
+}

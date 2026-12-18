@@ -1,5 +1,6 @@
-import { kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
+import { basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
 import { colunas, barra, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
+import { spec } from "./sources.js";
 import { importar } from "./importer.js";
 import { carregar, limparTudo } from "./store.js";
 import { dadosDemo, MES_DEMO } from "./demo.js";
@@ -235,6 +236,9 @@ function render() {
   if (!lista.includes(estado.mes)) estado.mes = lista[0];
   $("mes").innerHTML = lista.map((m) => `<option value="${m}"${m === estado.mes ? " selected" : ""}>${esc(mesRotulo(m))}</option>`).join("");
   $("pagina-sub").textContent = estado.pagina === "fontes" ? "O que foi lido, de que período e quais vínculos estão disponíveis" : `Competência ${mesRotulo(estado.mes)}`;
+  const par = basesParadas(estado.data, estado.mes), av = $("aviso-bases");
+  av.hidden = !par.length;
+  av.innerHTML = par.length ? `<p><strong>Base sem dados recentes, reimporte:</strong> ${par.map((b) => `${esc(spec(b.id).nome)} até ${b.ate.split("-").reverse().join("/")}`).join("; ")}. Esses números do mês ficam como “Sem base”.</p>` : "";
   $("pagina").innerHTML = RENDER[pag.id]();
 }
 

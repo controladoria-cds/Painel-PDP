@@ -180,3 +180,10 @@ test("pré-frio: OEs que não estão no Expedido não passam de 100%; sem OE exp
   d.exp = [{ filial: "10", oe: "5", nf: "x", ref: "2026-02-01" }, { filial: "10", oe: "6", nf: "y", ref: "2026-04-01" }];
   assert.equal(kpis(d, M).prefrio.estado, "sem-base");
 });
+
+test("basesParadas: base que termina antes do fim do mês é avisada", async () => {
+  const { basesParadas } = await import("../js/rules.js");
+  const d = { exp: [{ ref: "2026-12-10 08:00:00" }], aud: [{ ref: "2026-11-25 08:00:00" }], erro: [{ ref: "2026-12-08 08:00:00" }] };
+  assert.deepEqual(basesParadas(d, "2026-12"), [{ id: "aud", ate: "2026-11-25" }]);
+  assert.deepEqual(basesParadas(d, "2026-11"), []);
+});
