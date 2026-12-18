@@ -1,0 +1,140 @@
+// Vínculos e regras por processo. Dados sintéticos.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, registros, resumoFontes } from "../js/rules.js";
+
+const M = "2026-03";
+const base = () => ({
+  exp: [{ oe: "1", nf: "N1", placa: "AAA1A11", ref: "2026-03-05" }, { oe: "2", nf: "N2", placa: "BBB2B22", ref: "2026-03-06" }],
+  aud: [
+    { id: "a1", oe: "1", placa: "AAA1A11", ref: "2026-03-05", processo: "EXPEDIÇÃO", conferente: "CONF 1", separador: "SEP 1", agente: "AG 1" },
+    { id: "a2", oe: "2", placa: "BBB2B22", ref: "2026-03-06", processo: "EXPEDIÇÃO", conferente: "CONF 1", separador: "SEP 2", agente: "AG 1" },
+  ],
+  erro: [
+    { id: "a1", bloco: 1, oe: "1", ref: "2026-03-05", tipo: "SOBRA", item: "42", qtd: 2, quem: "SEPARADOR", separador: "SEP 1", conferente: "CONF 1", processo: "EXPEDIÇÃO" },
+    { id: "a2", bloco: 1, oe: "2", ref: "2026-03-06", tipo: "FALTA", item: "43", qtd: -1, quem: "CONFERENTE", separador: "SEP 2", conferente: "CONF 1", processo: "EXPEDIÇÃO" },
+    { id: "a2", bloco: 2, oe: "2", ref: "2026-03-06", tipo: "FALTA", item: "99", qtd: 1, quem: null, separador: "SEP 2", conferente: "CONF 1", processo: "EXPEDIÇÃO" },
+  ],
+  item: [{ item: "42", descricao: "Coxa", kgMed: 10 }, { item: "43", descricao: "Peito", kgMed: 5 }],
+  custo: [{ filial: "10", item: "42", mes: "2026-02", custo: 8 }, { filial: "20", item: "42", mes: "2026-02", custo: 10 }, { filial: "10", item: "43", mes: "2026-03", custo: 20 }],
+  frete: [{ oe: "1", viagem: "V1", placa: "AAA1A11" }],
+  dev: [
+    { filial: "10", nf: "D1", nfRef: "N1", ref: "2026-03-10", cliente: "Cliente A", motivo: "1", dsMotivo: "Avaria", item: "42", nmItem: "Coxa", peso: 30 },
+    { filial: "10", nf: "D2", nfRef: "N2", ref: "2026-03-11", cliente: "Cliente A", motivo: "2", dsMotivo: "Prazo", item: "43", nmItem: "Peito", peso: 20 },
+    { filial: "10", nf: "D3", nfRef: "N9", ref: "2026-03-12", cliente: "Cliente B", motivo: "1", dsMotivo: "Avaria", item: "42", nmItem: "Coxa", peso: 5 },
+    { filial: "20", nf: "D1", nfRef: "N1", ref: "2026-03-10", cliente: "Cliente C", motivo: "1", dsMotivo: "Avaria", item: "42", nmItem: "Coxa", peso: 1 }, // mesma NF em outra filial
+  ],
+  devdet: [{ viagem: "V1", placa: "AAA1A11", item: "42", ref: "2026-03-12", pesoNota: 7 }, { viagem: "V7", placa: "CCC3C33", item: "50", ref: "2026-03-20", pesoNota: 3 }],
+  teste: [
+    { id: "t1", oe: "1", placa: "AAA1A11", ref: "2026-03-05", itens: [{ item: "42", qtd: 1 }] }, // retorna pela viagem
+    { id: "t2", oe: "9", placa: "CCC3C33", ref: "2026-03-10", itens: [{ item: "50", qtd: 1 }] }, // retorna por placa+item em 15 dias
+    { id: "t3", oe: "8", placa: "DDD4D44", ref: "2026-03-01", itens: [{ item: "60", qtd: 1 }] }, // sem retorno e fora da janela
+    { id: "t4", oe: "7", placa: "EEE5E55", ref: "2026-03-28", itens: [{ item: "61", qtd: 1 }] }, // sem retorno, janela ainda aberta
+  ],
+  prefrio: [{ oe: "1", placa: "AAA1A11", ref: "2026-03-05", temp: -3, status: "OK" }, { oe: "2", placa: "AAA1A11", ref: "2026-03-06", temp: 2, status: "FORA DA META" }, { oe: "3", placa: "BBB2B22", ref: "2026-03-06", temp: null, status: null }],
+  amostra: [
+    { id: "s1", caixa: 1, ref: "2026-03-05", item: "42", sif: "S1", pesoBal: 10.2, pesoEtq: 10 }, { id: "s1", caixa: 2, ref: "2026-03-05", item: "42", sif: "S1", pesoBal: 9.8, pesoEtq: 10 },
+    { id: "s1", caixa: 3, ref: "2026-03-05", item: "42", sif: "S1", pesoBal: 50, pesoEtq: null }, // sem etiqueta: fora das médias
+  ],
+});
+
+test("anomalias: kg = |qtd| × kg médio; R$ = kg × custo vigente (média das filiais, último mês ≤ ocorrência); sem custo não inventa valor", () => {
+  const a = anomalias(base(), M);
+  assert.equal(a.ocorrencias, 3);
+  assert.equal(a.qtd, 4);
+  assert.equal(a.kg, 20 + 5); // item 99 sem cadastro fica fora
+  assert.equal(a.kgLinhas, 2);
+  assert.equal(a.valor, 20 * 9 + 5 * 20); // 42: média(8,10)=9 do mês anterior; 43: 20 no mês
+  assert.equal(a.valorLinhas, 2);
+});
+
+test("anomalias: colaborador vem de quem errou; sem função fica de fora do ranking", () => {
+  const a = anomalias(base(), M);
+  assert.deepEqual(a.colaboradores.map((c) => c.nome).sort(), ["CONF 1", "SEP 1"]);
+  assert.ok(a.porFuncao.some((f) => f.nome === "SEPARADOR"));
+});
+
+test("anomalias: sem Base Itens/Custo, kg e valor ficam sem-base", () => {
+  const d = base(); d.item = []; d.custo = [];
+  const a = anomalias(d, M);
+  assert.equal(a.kgEstado, "sem-base");
+  assert.equal(a.valor, 0);
+});
+
+test("auditorias: ranking por pessoa, placa com devolução calculada à parte", () => {
+  const a = auditorias(base(), M);
+  assert.deepEqual(a.conferentes[0], { nome: "CONF 1", aud: 2, erros: 1 }); // sobras só: 1 (a FALTA não conta)
+  assert.deepEqual(a.placas.map((p) => [p.nome, p.aud, p.devKg]), [["AAA1A11", 1, 7], ["BBB2B22", 1, 0]]);
+  assert.equal(a.topOes[0].nome, "1");
+});
+
+test("devolução: NF repetida em filiais diferentes conta duas vezes; top e notas por cliente", () => {
+  const d = devolucoes(base(), M);
+  assert.equal(d.kg, 56);
+  assert.equal(d.nfs, 4);
+  assert.equal(d.clientesN, 3);
+  assert.equal(d.clientes[0].nome, "Cliente A");
+  assert.deepEqual(d.clientes[0].notas.map((n) => n.nf), ["D1", "D2"]);
+  assert.equal(d.motivos[0].nome, "1 · Avaria");
+});
+
+test("devolução → auditoria: NF → OE no Expedido → auditoria até 30 dias antes; NF sem OE vai à parte", () => {
+  const v = devolucoes(base(), M).vinculo;
+  assert.equal(v.estado, "ok");
+  assert.equal(v.kgAud, 30 + 20 + 1); // D1 (N1→OE1), D2 (N2→OE2) e D1 da filial 20 (N1)
+  assert.equal(v.kgSemOe, 5); // N9 não existe no Expedido
+  assert.equal(v.kgSemAud, 0);
+});
+
+test("aderência: viagem, placa+item, não retornou e aguardando", () => {
+  const a = aderencia(base(), M);
+  const por = Object.fromEntries(a.linhas.map((t) => [t.id, [t.resultado, t.via]]));
+  assert.deepEqual(por.t1, ["retornou", "viagem"]);
+  assert.deepEqual(por.t2, ["retornou", "placa+item"]);
+  assert.equal(por.t3[0], "nao-retornou");
+  assert.equal(por.t4[0], "aguardando");
+  assert.equal(a.testes, 4);
+  assert.equal(a.pctRetornou, 2 / 3); // sobre resolvidos; aguardando fica de fora
+  assert.equal(a.transportadores.estado, "sem-base");
+});
+
+test("aderência: duas aplicações na mesma OE contam duas vezes e são sinalizadas", () => {
+  const d = base(); d.teste.push({ id: "t5", oe: "1", placa: "AAA1A11", ref: "2026-03-06", itens: [] });
+  const a = aderencia(d, M);
+  assert.equal(a.testes, 5);
+  assert.equal(a.oesRepetidas, 1);
+});
+
+test("aderência sem fonte de retorno: resultado fica sem base, não 'não retornou'", () => {
+  const d = base(); d.devdet = [];
+  const a = aderencia(d, M);
+  assert.equal(a.retornoEstado, "sem-base");
+  assert.equal(a.naoRetornou, 0);
+});
+
+test("pré-frio: fora da meta usa o limite informado; sem temperatura não entra", () => {
+  const p = prefrio(base(), M);
+  assert.equal(p.medicoes, 3);
+  assert.equal(p.semTemp, 1);
+  assert.equal(p.fora, 1);
+  assert.equal(p.dentro, 1);
+  assert.equal(prefrio(base(), M, 5).fora, 0);
+  assert.ok(p.status.some((s) => s.nome === "Sem status"));
+});
+
+test("amostragem: médias só com caixas que têm os dois pesos", () => {
+  const a = amostragem(base(), M);
+  const i = a.itens[0];
+  assert.equal(i.coletas, 1);
+  assert.equal(i.caixas, 3);
+  assert.equal(i.pares, 2);
+  assert.ok(Math.abs(i.mediaBal - 10) < 1e-9 && i.mediaEtq === 10 && Math.abs(i.dif) < 1e-9);
+});
+
+test("sem base fora da cobertura; registros e resumo", () => {
+  assert.equal(anomalias(base(), "2026-04").estado, "sem-base");
+  assert.equal(devolucoes(base(), "2026-04").estado, "sem-base");
+  assert.equal(registros(base(), "erro", M).length, 1);
+  assert.equal(registros(base(), "erro-todas", M).length, 3);
+  assert.ok(resumoFontes(base()).find((f) => f.id === "item").cadastro);
+});
