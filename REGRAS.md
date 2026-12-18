@@ -39,7 +39,8 @@ Conceito herdado do painel legado (Automação CD Itajaí), reimplementado em `j
 | Acuracidade | 1 − auditorias com erro ÷ auditorias | Dez: 88,89% (igual) |
 
 - Desde jul/2026 as auditorias estão no WYMS; o Check List HashData quase não tem registro depois de julho.
-- CSV WYMS lido: 0406119W, 0406132W, 0406120W, 0403035W, 0501107W (até 60 MB cada). 0406107W (separador, 100+ MB) ainda não.
+- CSV lido em fluxo, sem limite de tamanho (os 4 arquivos de 0406107W, 1,7 milhão de linhas, leem em ~12 s em Node). Fontes: 0406119W, 0406132W, 0406120W, 0403035W, 0501107W e 0406107W (separador, reduzido a carga × OE × item × separador).
+- Separador do erro WYMS: o separador do item na carga; sem o item, só se a carga teve um único separador. Auditoria conta para cada separador da carga.
 - Erros por agente pela devolução (`errosPorAgente`): pesagem 0501107W liga a carga devolvida à OE (lançamento seguinte da placa após a expedição); devolução física 0403035W dá o saldo de caixas por item (só FALTA/SOBRA, ≥ 1 cx, linha idêntica não soma, > 1.000 cx fora); erro = 1 por item, do agente que auditou a OE antes da devolução. A reconciliar: sem número de referência do legado; TSP e carga completa manuais não existem aqui.
 - Abril/2026 do Excel antigo (erros 10, auditorias 152, peso 740 mil kg) não bate: o Excel usou outra versão das bases.
 
@@ -47,7 +48,6 @@ Conceito herdado do painel legado (Automação CD Itajaí), reimplementado em `j
 - Cliente da LFTG0171 pode ser pessoa física: fica só no navegador de quem importa.
 - Testes por transportador: Base Transportadores ausente.
 - Devolução de carga completa e TSP, rondas e HashData × WYMS: não implementados.
-- CSVs WYMS (107W em 4 partes, 461 MB): exigem leitura em partes no navegador.
 - Expedido Mês pode não trazer a filial; sem ela a NF pode colidir entre filiais.
 - Corte de 10h no faturamento e custo por filial do CD: conferir com a planilha real.
 - Revisão (`reviewer`) do commit de regras: 17 achados, tratados exceto custo por filial e nome de cliente.

@@ -54,7 +54,7 @@ const cache = new WeakMap();
 function indices(data) {
   let I = cache.get(data);
   if (I) return I;
-  I = { kgMed: new Map(), custo: new Map(), descItem: new Map(), viagemPorOe: new Map(), placaPorOe: new Map(), expPorNf: new Map(), audPorOe: new Map(), devdetPorViagem: new Map(), devdetPorPlaca: new Map() };
+  I = { kgMed: new Map(), custo: new Map(), descItem: new Map(), viagemPorOe: new Map(), placaPorOe: new Map(), expPorNf: new Map(), audPorOe: new Map(), devdetPorViagem: new Map(), devdetPorPlaca: new Map(), sepPorItem: new Map(), sepPorCarga: new Map() };
   cache.set(data, I);
   // Base Itens: caixa média só se o valor for único por item (legado: ambíguo não vale)
   for (const r of data.item || []) {
@@ -70,6 +70,10 @@ function indices(data) {
   for (const r of data.frete || []) { if (r.viagem) I.viagemPorOe.set(r.oe, r.viagem); if (r.placa) I.placaPorOe.set(r.oe, r.placa); }
   for (const r of data.exp || []) { if (r.nf && !I.expPorNf.has(chaveNf(r.filial, r.nf))) I.expPorNf.set(chaveNf(r.filial, r.nf), r.oe); if (r.placa && r.oe && !I.placaPorOe.has(r.oe)) I.placaPorOe.set(r.oe, r.placa); }
   for (const r of data.aud || []) { if (!r.oe || !ehExpedicao(r.processo)) continue; const l = I.audPorOe.get(r.oe) || []; l.push(r.ref); I.audPorOe.set(r.oe, l); }
+  for (const r of data.wsep || []) { // separador da carga: por item; sem o item, só se a carga teve um único separador (legado)
+    (I.sepPorItem.get(r.carga + "|" + r.item) || I.sepPorItem.set(r.carga + "|" + r.item, new Set()).get(r.carga + "|" + r.item)).add(r.sep);
+    (I.sepPorCarga.get(r.carga) || I.sepPorCarga.set(r.carga, new Set()).get(r.carga)).add(r.sep);
+  }
   for (const r of data.devdet || []) {
     if (r.viagem) (I.devdetPorViagem.get(r.viagem) || I.devdetPorViagem.set(r.viagem, []).get(r.viagem)).push(r);
     if (r.placa) (I.devdetPorPlaca.get(r.placa) || I.devdetPorPlaca.set(r.placa, []).get(r.placa)).push(r);
@@ -117,13 +121,29 @@ export function serieDiaria(data, mes) {
 }
 
 // ---------- Auditorias e produtividade ----------
+/** Erros WYMS por separador: o separador do item na carga (0406107W); sem o item, só se a carga teve um único separador. */
+function sepDosErrosWyms(data, mes, I) {
+  const g = (data.wsep || []).length ? resumoGeral(data, mes) : null, out = new Map(), aud = new Map();
+  for (const a of g?.auditoriasW ?? []) for (const n of I.sepPorCarga.get(a.carga) ?? []) (aud.get(n) || aud.set(n, new Set()).get(n)).add(a.chave); // a auditoria conta para cada separador da carga
+  out.aud = aud;
+  for (const x of g?.anomaliasW ?? []) {
+    const ss = I.sepPorItem.get(x.carga + "|" + x.item) ?? I.sepPorCarga.get(x.carga);
+    if (ss?.size !== 1) continue;
+    const n = [...ss][0];
+    (out.get(n) || out.set(n, new Set()).get(n)).add(x.chave + "|" + x.item);
+  }
+  return out;
+}
+
 export function auditorias(data, mes) {
   const k = kpis(data, mes);
   const aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo)), sob = sobrasDe(noMes(data.erro, mes));
   const I = indices(data);
   // Por pessoa: auditorias = IDs distintos em que aparece; erros = sobras (ID + bloco) atribuídas a ela. Uma auditoria conta para cada pessoa envolvida.
-  const porPessoa = (campo) => {
+  const porPessoa = (campo, extraE) => {
     const a = new Map(), e = new Map(), nomes = new Set();
+    if (extraE) for (const [n, set] of extraE) { e.set(n, set); nomes.add(n); }
+    if (extraE?.aud) for (const [n, set] of extraE.aud) { a.set(n, set); nomes.add(n); }
     for (const r of aud) if (r[campo]) { (a.get(r[campo]) || a.set(r[campo], new Set()).get(r[campo])).add(r.id); nomes.add(r[campo]); }
     for (const r of sob) if (r[campo]) { (e.get(r[campo]) || e.set(r[campo], new Set()).get(r[campo])).add(r.id + "|" + r.bloco); nomes.add(r[campo]); }
     return [...nomes].map((n) => ({ nome: n, aud: a.get(n)?.size || 0, erros: e.get(n)?.size || 0 }))
@@ -139,7 +159,7 @@ export function auditorias(data, mes) {
   const oes = new Map();
   for (const r of sob) if (r.oe) oes.set(r.oe, (oes.get(r.oe) || 0) + 1); // divergências (ID + bloco) por OE
   const topOes = [...oes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([oe, v]) => ({ nome: oe, v }));
-  return { kpis: k, serie: serieDiaria(data, mes), conferentes: porPessoa("conferente"), separadores: porPessoa("separador"), agentes: porPessoa("agente"), placas,
+  return { kpis: k, serie: serieDiaria(data, mes), conferentes: porPessoa("conferente"), separadores: porPessoa("separador", sepDosErrosWyms(data, mes, I)), agentes: porPessoa("agente"), placas,
     placasDevBase: cobre(data, "devdet", mes), topOes, temDescricao: I.descItem.size > 0 };
 }
 
@@ -316,7 +336,7 @@ function anomaliasWyms(data, mes, auds, I) {
       if (Math.abs(saldo) < 1) continue;
       const dPeso = Math.abs((pa.get(item) ?? 0) - (pc.get(item) ?? 0)), kgMed = I.kgMed.get(item);
       const kg = dPeso > 0 ? dPeso : kgMed != null ? Math.abs(saldo) * kgMed : null, c = custoKg(I, item, mes);
-      out.push({ chave: "W:" + a.id, id: a.id, item, tipo: saldo > 0 ? "SOBRA" : "FALTA", caixas: Math.abs(saldo), kg, valor: kg != null && c != null ? kg * c : null });
+      out.push({ chave: "W:" + a.id, id: a.id, carga: a.carga, item, tipo: saldo > 0 ? "SOBRA" : "FALTA", caixas: Math.abs(saldo), kg, valor: kg != null && c != null ? kg * c : null });
     }
   }
   return { lista: out, incompletas };
@@ -350,7 +370,7 @@ export function resumoGeral(data, mes, meta = META_ACURACIDADE) {
   const auditadasEmExp = expedidas != null ? [...cargas].filter((o) => expOes.has(o)).length : null;
   return {
     // anomalias HashData: 1 por OE com erro (bate com os 34 de abril do legado)
-    estado: "ok", auditorias: lista.length, cargasAuditadas: cargas.size, pesoAuditado: peso, expedidas,
+    anomaliasW: W.lista, auditoriasW: lista.filter((a) => a.w), estado: "ok", auditorias: lista.length, cargasAuditadas: cargas.size, pesoAuditado: peso, expedidas,
     cobertura: expedidas ? auditadasEmExp / expedidas : null,
     anomalias: (cH ? new Set(noMes(data.erro, mes).filter((r) => !r.processo || ehExpedicao(r.processo)).map((r) => r.oe ?? "i" + r.id)).size : 0) + W.lista.length, pesoAnomalias: (X?.kg ?? 0) + kgW, perdaContida: (X?.valor ?? 0) + vW,
     semKg: W.lista.filter((x) => x.kg == null).length, semCusto: W.lista.filter((x) => x.valor == null).length, incompletas: W.incompletas,

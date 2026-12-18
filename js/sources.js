@@ -169,6 +169,16 @@ export const SPECS = [
       return [{ dt, ref: dt.slice(0, 10), placa: PLACA(d.PLACA), op: UP(d.TIPODEOPERACAO), oe: COD(d.OE), carga: COD(d.CARGA), pesoNf: NUM(d.PESONF), pesoDiv: NUM(d.PESODEDIVERGENCIA) }];
     },
   },
+  {
+    id: "wsep", nome: "WYMS Separador (0406107W)", grao: "carga × OE × item × separador (reduzido)", chave: (o) => `${o.carga}|${o.oe}|${o.item}|${o.sep}`,
+    req: ["IDSEPARADOR", "RGDACAIXA", "OEVIAGEM", "CARGA"],
+    map(d) {
+      if (/CANCEL/.test(UP(d.STATUS) || "")) return [];
+      const dt = DT(d.DATADECRIACAO), sep = UP(d.IDSEPARADOR);
+      if (!dt || !sep) return null;
+      return [{ ref: dt.slice(0, 10), carga: COD(d.CARGA), oe: COD(d.OEVIAGEM), item: COD(d.PRODUTO), sep }]; // sem dt: só o dia, para pesar menos
+    },
+  },
   { // cadastros: a carga nova substitui a anterior inteira (sem período)
     id: "item", nome: "Base Itens", grao: "item", dim: true,
     req: ["ITEM", "DESCRICAOITEM", "TPPESO", "KGMED"],
@@ -217,25 +227,51 @@ export function detectar(matrix) {
 
 const vazia = (row) => !row || row.every((c) => c == null || String(c).trim() === "");
 
+/** Acumulador de fatos de uma fonte: usado por matriz (xlsx) e por fluxo de linhas (CSV grande). */
+function acumulador(sp, headerRow, header) {
+  const cols = [];
+  (headerRow || []).forEach((c, i) => { const k = chaveCab(c); if (k && !cols.some((x) => x[0] === k)) cols.push([k, i]); }); // duplicado: vale a 1ª posição
+  const registros = [], rejeicoes = [], vistos = sp.chave ? new Set() : null;
+  let lidas = 0, rejeitadas = 0;
+  return {
+    add(row, linha) {
+      if (vazia(row)) return;
+      lidas++;
+      const d = {};
+      for (const [k, i] of cols) d[k] = row[i];
+      const out = sp.map(d);
+      if (!out) { rejeitadas++; if (rejeicoes.length < 5) rejeicoes.push({ linha, motivo: "dado obrigatório ausente ou inválido" }); return; }
+      for (const o of out) {
+        if (vistos) { const k = sp.chave(o); if (vistos.has(k)) continue; vistos.add(k); } // fonte reduzida: um fato por chave
+        o._l = linha; registros.push(o);
+      }
+    },
+    fim() {
+      let min = null, max = null;
+      if (!sp.dim) for (const x of registros) { if (min === null || x.ref < min) min = x.ref; if (max === null || x.ref > max) max = x.ref; }
+      return { fonte: sp.id, nome: sp.nome, dim: !!sp.dim, header: header + 1, lidas, aceitas: lidas - rejeitadas, rejeitadas, rejeicoes, registros, min, max };
+    },
+  };
+}
+
 /** Converte uma aba (matriz de linhas) em fatos. Devolve null se nenhuma fonte for reconhecida. */
 export function lerAba(matrix) {
   const det = detectar(matrix);
   if (!det) return null;
-  const { spec: sp, header } = det;
-  const cols = [];
-  (matrix[header] || []).forEach((c, i) => { const k = chaveCab(c); if (k && !cols.some((x) => x[0] === k)) cols.push([k, i]); }); // duplicado: vale a 1ª posição
-  const registros = [], rejeicoes = [];
-  let lidas = 0, rejeitadas = 0;
-  for (let r = header + 1; r < matrix.length; r++) {
-    const row = matrix[r];
-    if (vazia(row)) continue;
-    lidas++;
-    const d = {};
-    for (const [k, i] of cols) d[k] = row[i];
-    const out = sp.map(d);
-    if (!out) { rejeitadas++; if (rejeicoes.length < 5) rejeicoes.push({ linha: r + 1, motivo: "dado obrigatório ausente ou inválido" }); continue; }
-    for (const o of out) { o._l = r + 1; registros.push(o); }
-  }
-  const refs = sp.dim ? [] : registros.map((x) => x.ref).sort();
-  return { fonte: sp.id, nome: sp.nome, dim: !!sp.dim, header: header + 1, lidas, aceitas: lidas - rejeitadas, rejeitadas, rejeicoes, registros, min: refs[0] ?? null, max: refs.at(-1) ?? null };
+  const a = acumulador(det.spec, matrix[det.header], det.header);
+  for (let r = det.header + 1; r < matrix.length; r++) a.add(matrix[r], r + 1);
+  return a.fim();
+}
+
+/** Igual a lerAba, mas lê um fluxo assíncrono de linhas (CSV de centenas de MB sem montar a matriz inteira). */
+export async function lerLinhas(linhas) {
+  const it = linhas[Symbol.asyncIterator](), head = [];
+  for (let i = 0; i < HEADER_SCAN; i++) { const n = await it.next(); if (n.done) break; head.push(n.value); }
+  const det = detectar(head);
+  if (!det) return null;
+  const a = acumulador(det.spec, head[det.header], det.header);
+  let linha = det.header + 1;
+  for (let i = det.header + 1; i < head.length; i++) a.add(head[i], ++linha);
+  for (let n = await it.next(); !n.done; n = await it.next()) a.add(n.value, ++linha);
+  return a.fim();
 }

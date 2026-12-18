@@ -1,9 +1,7 @@
 // Leitura de .xlsx no navegador (SheetJS vendorizado). Não executa macros e não atualiza vínculos externos:
 // .xlsm é lido só como dados. Cada arquivo é lido, validado e só então publicado (ou nada muda).
-import { lerAba } from "./sources.js";
-import { lerCsv } from "./csv.js";
-
-const MAX_CSV = 60 * 1024 * 1024; // CSV maior (WYMS 0406107W, 100+ MB) ainda não é lido: não cabe em memória de uma vez
+import { lerAba, lerLinhas } from "./sources.js";
+import { blocosDe, linhasCsv } from "./csv.js";
 import { mesclar, carregar, gravar } from "./store.js";
 
 async function sha256(buf) {
@@ -20,14 +18,13 @@ export async function importar(files, XLSX, aoProgredir = () => {}) {
     try {
       const csv = /\.csv$/i.test(f.name);
       if (!csv && !/\.(xlsx|xlsm)$/i.test(f.name)) { relatorio.push({ arquivo: f.name, status: "ignorado", motivo: "Só .xlsx, .xlsm e .csv" }); continue; }
-      if (csv && f.size > MAX_CSV) { relatorio.push({ arquivo: f.name, status: "ignorado", motivo: `CSV de ${Math.round(f.size / 1048576)} MB: grande demais para esta versão` }); continue; }
-      const buf = await f.arrayBuffer();
-      const hash = await sha256(buf);
-      const wb = csv ? { SheetNames: ["csv"], matriz: lerCsv(buf) } : XLSX.read(buf, { type: "array", cellDates: false, cellFormula: false, bookVBA: false });
+      // CSV é lido em fluxo (sem limite de tamanho); a identidade do arquivo é nome + tamanho + data de modificação
+      const buf = csv ? null : await f.arrayBuffer();
+      const hash = csv ? `csv-${f.name}-${f.size}-${f.lastModified}` : await sha256(buf);
+      const wb = csv ? { SheetNames: ["csv"] } : XLSX.read(buf, { type: "array", cellDates: false, cellFormula: false, bookVBA: false });
       let reconhecida = false;
       for (const aba of wb.SheetNames) {
-        const matriz = csv ? wb.matriz : XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, raw: true, defval: null, blankrows: false });
-        const r = lerAba(matriz);
+        const r = csv ? await lerLinhas(linhasCsv(blocosDe(f))) : lerAba(XLSX.utils.sheet_to_json(wb.Sheets[aba], { header: 1, raw: true, defval: null, blankrows: false }));
         if (!r) continue;
         reconhecida = true;
         const m = mesclar(dados[r.fonte], { hash: `${hash}:${aba}`, arquivo: f.name, aba, em: new Date().toISOString(), header: r.header, dim: r.dim,
