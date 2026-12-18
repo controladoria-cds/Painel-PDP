@@ -1,0 +1,14 @@
+# Dados reais nunca vão ao git (repositório público)
+*.xlsx
+*.xlsm
+*.xlsb
+*.xls
+*.csv
+*.db
+*.sqlite
+data/
+backup*/
+.venv/
+node_modules/
+.claude/settings.local.json
+.claude/

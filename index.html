@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Prevenção de Perdas · CDMI Itajaí</title>
+<meta name="description" content="Painel de prevenção de perdas do CDMI Itajaí. Leia as planilhas no navegador; nenhum dado sai do seu computador.">
+<meta name="theme-color" content="#f5f4ef">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231f6f54'/%3E%3Cpath d='M8 17l5 5 11-12' fill='none' stroke='white' stroke-width='3.5'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+<a class="pular" href="#principal">Ir para o conteúdo</a>
+
+<header class="topo">
+  <div class="wrap topo-in">
+    <div>
+      <h1>Prevenção de Perdas · CDMI Itajaí</h1>
+      <p class="sub" id="carga">Nenhuma planilha carregada</p>
+    </div>
+    <div class="acoes">
+      <label class="campo" id="campo-mes" hidden>Competência
+        <select id="mes"></select>
+      </label>
+      <button type="button" class="btn primario" id="btn-importar">Importar planilhas</button>
+      <input type="file" id="arquivos" accept=".xlsx,.xlsm" multiple hidden>
+    </div>
+  </div>
+  <div class="wrap">
+    <div class="abas" role="tablist" aria-label="Seções">
+      <button role="tab" id="aba-visao" aria-controls="visao" aria-selected="true">Visão geral</button>
+      <button role="tab" id="aba-fontes" aria-controls="fontes" aria-selected="false" tabindex="-1">Fontes e conferência</button>
+    </div>
+  </div>
+</header>
+
+<div class="aviso-demo wrap" id="aviso-demo" hidden>
+  <p><strong>Dados fictícios.</strong> Isto é uma demonstração gerada no navegador. Importe suas planilhas para ver os números reais.</p>
+  <button type="button" class="btn" id="btn-sair-demo">Sair da demonstração</button>
+</div>
+
+<main id="principal" class="wrap" tabindex="-1">
+  <section id="vazio" class="vazio" aria-labelledby="vazio-t">
+    <h2 id="vazio-t">Solte as planilhas aqui para começar</h2>
+    <p>Aceita <code>.xlsx</code> e <code>.xlsm</code>, vários de uma vez: Expedido Mês, Check List Auditoria, Check List Erros, Pré-frio e LFTG0171. O painel reconhece cada uma pelo cabeçalho.</p>
+    <p class="nota">Tudo é lido neste navegador e guardado nele. Nada é enviado a servidor, e macros nunca são executadas. CPF e contatos não são guardados.</p>
+    <div class="vazio-acoes">
+      <button type="button" class="btn primario" id="btn-importar-2">Escolher planilhas</button>
+      <button type="button" class="btn" id="btn-demo">Ver com dados fictícios</button>
+    </div>
+  </section>
+
+  <div id="painel" hidden>
+    <section id="visao" role="tabpanel" aria-labelledby="aba-visao">
+      <div class="grupo" aria-labelledby="g1">
+        <h2 id="g1" class="grupo-t">Auditoria da expedição</h2>
+        <div class="kpis" id="kpis-auditoria"></div>
+      </div>
+      <div class="grupo" aria-labelledby="g2">
+        <h2 id="g2" class="grupo-t">Resultado</h2>
+        <div class="kpis" id="kpis-resultado"></div>
+      </div>
+      <div class="grupo" aria-labelledby="g3">
+        <h2 id="g3" class="grupo-t">Dia a dia</h2>
+        <article class="cartao"><h3 id="t-dia"></h3><div id="graf-dia"></div><div class="legenda" id="leg-dia"></div><details><summary>Ver tabela do gráfico</summary><div id="tab-dia"></div></details></article>
+        <article class="cartao"><h3 id="t-dev"></h3><div id="graf-dev"></div><details><summary>Ver tabela do gráfico</summary><div id="tab-dev"></div></details></article>
+      </div>
+    </section>
+
+    <section id="fontes" role="tabpanel" aria-labelledby="aba-fontes" hidden>
+      <h2 class="grupo-t">Fontes carregadas e cobertura de datas</h2>
+      <div id="tab-fontes"></div>
+      <h2 class="grupo-t">Última importação</h2>
+      <div id="rel-import"></div>
+      <div class="rodape-fontes">
+        <button type="button" class="btn perigo" id="btn-limpar">Apagar dados deste navegador</button>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="reg" aria-labelledby="reg-t">
+  <form method="dialog" class="reg-topo">
+    <h2 id="reg-t"></h2>
+    <button class="btn" value="fechar">Fechar</button>
+  </form>
+  <p class="nota" id="reg-nota"></p>
+  <div class="reg-corpo" id="reg-corpo"></div>
+  <div class="reg-rodape"><button type="button" class="btn" id="reg-csv">Baixar CSV (; com BOM)</button></div>
+</dialog>
+
+<div class="status" id="status" role="status" aria-live="polite"></div>
+
+<script src="js/vendor/xlsx.full.min.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
