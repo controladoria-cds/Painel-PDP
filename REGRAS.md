@@ -51,3 +51,5 @@ Conceito herdado do painel legado (Automação CD Itajaí), reimplementado em `j
 - Expedido Mês pode não trazer a filial; sem ela a NF pode colidir entre filiais.
 - Corte de 10h no faturamento e custo por filial do CD: conferir com a planilha real.
 - Revisão (`reviewer`) do commit de regras: 17 achados, tratados exceto custo por filial e nome de cliente.
+
+- Exportação dividida em partes (nome termina em `(2)` ou ` - 2`, ex.: LFTG0171 (1)/(2), 0406107W - 1..4): cada parte só acrescenta; nas demais, arquivo novo substitui o período dele.

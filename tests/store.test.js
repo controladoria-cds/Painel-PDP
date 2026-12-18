@@ -23,3 +23,12 @@ test("mesclar: o registro guardado não carrega as linhas dentro de 'arquivos'",
   const a = mesclar(null, arq("h1", "2026-03-01", "2026-03-01", [r("2026-03-01", 1)]));
   assert.equal(a.arquivos[0].registros, undefined);
 });
+
+test("mesclar: partes de uma exportação dividida se somam, mesmo com períodos sobrepostos", async () => {
+  const { ehParte } = await import("../js/importer.js");
+  assert.ok(ehParte("LFTG0171 (2).xlsx") && ehParte("WYMS-EXPORT-DLG0406107W - 3.csv"));
+  assert.ok(!ehParte("WYMS-EXPORT-DLG0406119W-1796905205.csv") && !ehParte("Base Expedido.xlsx"));
+  const a = mesclar(null, { hash: "1", min: "2026-01-01", max: "2026-12-31", parte: true, registros: [{ ref: "2026-03-01", k: 1 }] });
+  const b = mesclar(a, { hash: "2", min: "2026-01-01", max: "2026-12-31", parte: true, registros: [{ ref: "2026-03-01", k: 2 }] });
+  assert.equal(b.rows.length, 2);
+});

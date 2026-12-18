@@ -3,13 +3,14 @@
 /**
  * Junta um arquivo novo à fonte. Reimportar o mesmo hash não muda nada; um arquivo de período
  * substitui as linhas já guardadas dentro do intervalo [min, max] dele (versões substituídas saem).
+ * Arquivo "parte" (nome termina em "(2)" ou " - 2": exportação dividida por tamanho) só acrescenta: os períodos das partes se sobrepõem.
  * Pura: não toca no IndexedDB, por isso é testável.
  */
 export function mesclar(atual, novo) {
   const { rows = [], arquivos = [] } = atual || {};
   if (arquivos.some((a) => a.hash === novo.hash)) return { rows, arquivos, duplicado: true };
   if (novo.dim) { const { registros: todos, ...i } = novo; return { rows: todos, arquivos: [i], duplicado: false }; } // cadastro: a carga nova substitui a anterior
-  const manter = novo.min && novo.max ? rows.filter((r) => r.ref < novo.min || r.ref > novo.max) : rows;
+  const manter = novo.min && novo.max && !novo.parte ? rows.filter((r) => r.ref < novo.min || r.ref > novo.max) : rows;
   const { registros, ...info } = novo;
   return { rows: manter.concat(registros), arquivos: arquivos.concat([info]), duplicado: false };
 }
