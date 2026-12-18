@@ -51,3 +51,5 @@ Conceito herdado do painel legado (Automação CD Itajaí), reimplementado em `j
 - Expedido Mês pode não trazer a filial; sem ela a NF pode colidir entre filiais.
 - Corte de 10h no faturamento e custo por filial do CD: conferir com a planilha real.
 - Revisão (`reviewer`) do commit de regras: 17 achados, tratados exceto custo por filial e nome de cliente.
+
+- Devolução (LFTG0171) sem OE pela NF: NF/NF ref + item → WYMS Devolução física (carga) → pesagem da placa (expedição anterior, até 2 dias) → OE → auditada? (`vinculo.viaPesagem`).

@@ -208,8 +208,14 @@ export function devolucoes(data, mes) {
   // Vínculo devolução → auditoria: NF (ou NF ref) → OE no Expedido → auditoria da OE até 30 dias antes da devolução
   let kgAud = 0, kgSemAud = 0, kgSemOe = 0;
   const temExp = cobre(data, "exp", mes) && cobre(data, "aud", mes);
+  // Sem OE pela NF: LFTG0171 (NF, NF ref, item) → WYMS Devolução física (NF/item → carga) → pesagem da placa → OE da expedição
+  const cargaOe = (data.devfis || []).length && (data.balanca || []).length ? cargaOePorPesagem(data) : null, cargasDaNf = new Map();
+  if (cargaOe) for (const f of data.devfis) if (f.nf && f.carga && cargaOe.has(f.carga)) (cargasDaNf.get(f.nf) || cargasDaNf.set(f.nf, []).get(f.nf)).push(f);
+  let viaPesagem = 0;
+  const oeViaWyms = (r) => { for (const nf of [r.nf, r.nfRef]) { const fs = cargasDaNf.get(nf); if (!fs) continue; const f = fs.find((x) => x.item === r.item) || fs[0]; return cargaOe.get(f.carga); } return null; };
   if (temExp) for (const r of rows) {
-    const oe = oeDaNf(I, r);
+    let oe = oeDaNf(I, r);
+    if (!oe && cargaOe) { oe = oeViaWyms(r); if (oe) viaPesagem++; }
     const kg = r.peso ?? 0;
     if (!oe) { kgSemOe += kg; continue; }
     const auditada = (I.audPorOe.get(oe) || []).some((d) => d <= r.ref && dias(d, r.ref) <= JANELA_DEV_AUDITORIA_DIAS);
@@ -220,7 +226,7 @@ export function devolucoes(data, mes) {
     itens: m((r) => r.item, rotulo("item", "nmItem")),
     motivos: m((r) => r.motivo, rotulo("motivo", "dsMotivo")),
     clientes, serie: serieDiaria(data, mes),
-    vinculo: temExp ? { estado: "ok", kgAud, kgSemAud, kgSemOe } : { estado: "sem-base", motivo: "Expedido Mês e Check List Auditoria precisam cobrir a competência" },
+    vinculo: temExp ? { estado: "ok", kgAud, kgSemAud, kgSemOe, viaPesagem } : { estado: "sem-base", motivo: "Expedido Mês e Check List Auditoria precisam cobrir a competência" },
   };
 }
 
@@ -379,17 +385,11 @@ export function resumoGeral(data, mes, meta = META_ACURACIDADE) {
   };
 }
 
-// ---------- Erros por agente pela devolução (operational.agent_errors do legado) ----------
-export const JANELA_DEV_DIAS = 2; // fora de TSP a devolução volta em até 2 dias da pesagem de expedição; depois disso não é desta OE
-const MAX_CAIXAS = 1000; // linha com mais de 1.000 caixas de divergência fica fora (legado: absurd)
 /**
- * Ligação pela pesagem: depois de uma pesagem de EXPEDIÇÃO (com OE), o lançamento seguinte da placa; se for DEVOLUÇÃO com carga,
- * essa carga de devolução pertence à OE. A devolução física (0403035W) dá o saldo de caixas por item (recebido − nota; só FALTA/SOBRA).
- * Placas TSP saem da sequência; nas demais só vale devolução pesada em até JANELA_DEV_DIAS da expedição (depois, a carga não voltou e a OE auditada não tem erro).
- * Erro = 1 por item com saldo ≥ 1 caixa, atribuído ao agente que auditou a OE antes da devolução; mais de um agente → pendente.
+ * Carga de devolução → OE de expedição, pela sequência de pesagem de cada placa: depois de uma EXPEDIÇÃO (com OE), o lançamento seguinte
+ * da placa; se for DEVOLUÇÃO com carga, ela pertence a essa OE (só até JANELA_DEV_DIAS depois; placas TSP ficam fora).
  */
-export function errosPorAgente(data, mes, placasTsp = new Set()) {
-  if (!cobre(data, "devfis", mes) || !cobre(data, "balanca", mes)) return { estado: "sem-base", motivo: "Precisa de WYMS Devolução física (0403035W) e Pesagem (0501107W) cobrindo a competência" };
+function cargaOePorPesagem(data, placasTsp = new Set()) {
   const porPlaca = new Map();
   for (const r of data.balanca || []) if (r.placa && !placasTsp.has(r.placa)) (porPlaca.get(r.placa) || porPlaca.set(r.placa, []).get(r.placa)).push(r);
   const cargaOe = new Map();
@@ -405,6 +405,21 @@ export function errosPorAgente(data, mes, placasTsp = new Set()) {
       }
     });
   }
+  return cargaOe;
+}
+
+// ---------- Erros por agente pela devolução (operational.agent_errors do legado) ----------
+export const JANELA_DEV_DIAS = 2; // fora de TSP a devolução volta em até 2 dias da pesagem de expedição; depois disso não é desta OE
+const MAX_CAIXAS = 1000; // linha com mais de 1.000 caixas de divergência fica fora (legado: absurd)
+/**
+ * Ligação pela pesagem: depois de uma pesagem de EXPEDIÇÃO (com OE), o lançamento seguinte da placa; se for DEVOLUÇÃO com carga,
+ * essa carga de devolução pertence à OE. A devolução física (0403035W) dá o saldo de caixas por item (recebido − nota; só FALTA/SOBRA).
+ * Placas TSP saem da sequência; nas demais só vale devolução pesada em até JANELA_DEV_DIAS da expedição (depois, a carga não voltou e a OE auditada não tem erro).
+ * Erro = 1 por item com saldo ≥ 1 caixa, atribuído ao agente que auditou a OE antes da devolução; mais de um agente → pendente.
+ */
+export function errosPorAgente(data, mes, placasTsp = new Set()) {
+  if (!cobre(data, "devfis", mes) || !cobre(data, "balanca", mes)) return { estado: "sem-base", motivo: "Precisa de WYMS Devolução física (0403035W) e Pesagem (0501107W) cobrindo a competência" };
+  const cargaOe = cargaOePorPesagem(data, placasTsp);
   const auds = new Map(); // OE → auditorias (agente + data) dos dois sistemas
   const add = (r) => { if (r.oe && r.agente) (auds.get(r.oe) || auds.set(r.oe, []).get(r.oe)).push({ agente: r.agente, ref: r.ref }); };
   for (const r of data.aud || []) if (ehExpedicao(r.processo)) add(r);

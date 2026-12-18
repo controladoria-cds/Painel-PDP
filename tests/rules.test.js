@@ -245,3 +245,19 @@ test("errosPorAgente: devolução depois de 2 dias não liga; placa TSP é ignor
   const t = errosPorAgente(mk("2026-12-03 08:00:00"), "2026-12", new Set(["AAA1A11"]));
   assert.equal(t.total, 0); assert.equal(t.tsp, 1);
 });
+
+test("devolucoes: sem OE pela NF, liga LFTG0171 → devolução WYMS → pesagem → OE auditada", async () => {
+  const { devolucoes } = await import("../js/rules.js");
+  const d = {
+    dev: [{ filial: "1", nf: "50", nfRef: "49", dt: "2026-12-04 08:00:00", ref: "2026-12-04", item: "9", peso: 100, cliente: "X" }],
+    exp: [{ oe: "7", nf: "1", filial: "1", ref: "2026-12-02", peso: 500 }],
+    aud: [{ id: "1", oe: "7", processo: "EXPEDIÇÃO", ref: "2026-12-02" }],
+    devfis: [{ carga: "C9", nf: "50", item: "9", ref: "2026-12-04", dt: "2026-12-04 10:00:00" }],
+    balanca: [
+      { placa: "AAA1A11", op: "EXPEDIÇÃO", oe: "7", carga: null, dt: "2026-12-02 08:00:00", ref: "2026-12-02" },
+      { placa: "AAA1A11", op: "DEVOLUÇÃO", oe: null, carga: "C9", dt: "2026-12-03 08:00:00", ref: "2026-12-03" },
+    ],
+  };
+  const v = devolucoes(d, "2026-12").vinculo;
+  assert.equal(v.viaPesagem, 1); assert.equal(v.kgAud, 100); assert.equal(v.kgSemOe, 0);
+});
