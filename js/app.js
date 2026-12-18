@@ -1,4 +1,4 @@
-import { basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
+import { resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
 import { colunas, barra, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
 import { spec } from "./sources.js";
 import { importar } from "./importer.js";
@@ -73,13 +73,13 @@ function graficoDia(serie, series, un, formato) {
 
 // ---------- páginas ----------
 function pgGeral() {
-  const { data, mes } = estado, k = kpis(data, mes), an = anomalias(data, mes), dv = devolucoes(data, mes), ad = aderencia(data, mes), pf = prefrio(data, mes, estado.limite), am = amostragem(data, mes);
+  const { data, mes } = estado, k = kpis(data, mes), G = resumoGeral(data, mes), an = anomalias(data, mes), dv = devolucoes(data, mes), ad = aderencia(data, mes), pf = prefrio(data, mes, estado.limite), am = amostragem(data, mes);
   const dl = (linhas) => `<dl>${linhas.map(([t, v]) => `<dt>${esc(t)}</dt><dd${v == null ? ' class="sem"' : ""}>${v ?? "Sem base"}</dd>`).join("")}</dl>`;
   const card = (id, titulo, corpo) => `<article class="proc"><div class="proc-topo"><h3>${esc(titulo)}</h3><button type="button" class="btn mini" data-ir="${id}">Abrir</button></div>${corpo}</article>`;
   const v = (x, f) => (ok(x) ? f(x.valor) : null);
   const cards = [
-    card("auditorias", "Auditorias e produtividade", dl([["OEs expedidas", v(k.expedidas, fmtInt)], ["OEs auditadas", v(k.auditadas, fmtInt)], ["Cobertura de auditoria", v(k.cobertura, fmtPct)], ["Acuracidade (meta 95%)", v(k.acuracidade, fmtPct)]])),
-    card("anomalias", "Anomalias de expedição", ok(an) ? dl([["Ocorrências", fmtInt(an.ocorrencias)], ["Itens (quantidade)", fmtInt(an.qtd)], ["Peso estimado", an.kgEstado === "ok" ? `${fmtDec(an.kg, 1)} kg` : null], ["Valor estimado", an.valorEstado === "ok" ? fmtBRL(an.valor) : null]]) : semBaseBloco(an)),
+    card("auditorias", "Auditorias e produtividade", dl([["OEs expedidas", v(k.expedidas, fmtInt)], ["Cargas auditadas", G.estado === "ok" ? fmtInt(G.cargasAuditadas) : null], ["Cobertura de auditoria", G.cobertura != null ? fmtPct(G.cobertura) : null], ["Acuracidade (meta 95%)", G.acuracidade ? fmtPct(G.acuracidade.valor) : null]])),
+    card("anomalias", "Anomalias de expedição", G.estado === "ok" ? dl([["Anomalias", fmtInt(G.anomalias)], ["Peso das anomalias", `${fmtDec(G.pesoAnomalias, 1)} kg`], ["Perda contida", fmtBRL(G.perdaContida)], ["Peso auditado", `${fmtDec(G.pesoAuditado, 0)} kg`]]) : ok(an) ? dl([["Ocorrências", fmtInt(an.ocorrencias)], ["Itens (quantidade)", fmtInt(an.qtd)], ["Peso estimado", an.kgEstado === "ok" ? `${fmtDec(an.kg, 1)} kg` : null], ["Valor estimado", an.valorEstado === "ok" ? fmtBRL(an.valor) : null]]) : semBaseBloco(an)),
     card("devolucoes", "Devoluções", ok(dv) ? dl([["Peso devolvido", `${fmtDec(dv.kg, 1)} kg`], ["Notas", fmtInt(dv.nfs)], ["Clientes", fmtInt(dv.clientesN)], ["Peso de cargas auditadas", dv.vinculo.estado === "ok" && dv.kg ? fmtPct(dv.vinculo.kgAud / dv.kg) : null]]) : semBaseBloco(dv)),
     card("aderencia", "Testes de aderência", ok(ad) ? dl([["Testes aplicados", fmtInt(ad.testes)], ["Retornou", ad.retornoEstado === "ok" ? fmtInt(ad.retornou) : null], ["Não retornou", ad.retornoEstado === "ok" ? fmtInt(ad.naoRetornou) : null], ["Aguardando", ad.retornoEstado === "ok" ? fmtInt(ad.aguardando) : null]]) : semBaseBloco(ad)),
     card("prefrio", "Pré-frio e amostragem", (ok(pf) ? dl([["Medições de pré-frio", fmtInt(pf.medicoes)], ["OEs com pré-frio", ok(pf.cobertura) ? fmtPct(pf.cobertura.valor) : null], ["Temperatura média", pf.media != null ? `${fmtDec(pf.media, 1)} °C` : null], ["Fora da meta", fmtInt(pf.fora)]]) : semBaseBloco(pf)) + (ok(am) ? dl([["Coletas de amostragem", fmtInt(am.coletas)]]) : "")),
@@ -92,15 +92,17 @@ const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { cha
 const require_serie = () => auditorias(estado.data, estado.mes).serie;
 
 function pgAuditorias() {
-  const A = auditorias(estado.data, estado.mes), k = A.kpis, { mes } = estado;
+  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), { mes } = estado, gok = G.estado === "ok";
   const cartoes = [
     kpi({ titulo: "OEs expedidas", valor: ok(k.expedidas) ? fmtInt(k.expedidas.valor) : null, detalhe: ok(k.expedidas) ? "OEs distintas, data de faturamento ajustada" : motivo(k.expedidas), ver: "exp" }),
-    kpi({ titulo: "OEs auditadas", valor: ok(k.auditadas) ? fmtInt(k.auditadas.valor) : null, detalhe: ok(k.auditadas) ? `${fmtInt(k.auditadas.eventos)} auditorias (eventos) no processo Expedição` : motivo(k.auditadas), ver: "aud" }),
-    kpi({ titulo: "Cobertura de auditoria", valor: ok(k.cobertura) ? fmtPct(k.cobertura.valor) : null, detalhe: ok(k.cobertura) ? `${fmtInt(k.cobertura.num)} auditadas ÷ ${fmtInt(k.cobertura.den)} expedidas` : motivo(k.cobertura), extra: ok(k.cobertura) ? barra({ valor: k.cobertura.valor, cor: COR.aud }) : "" }),
-    kpi({ titulo: "Erros de prevenção (sobras)", valor: ok(k.errosSobra) ? fmtInt(k.errosSobra.valor) : null, detalhe: ok(k.errosSobra) ? `${fmtInt(k.errosSobra.divergencias)} divergências de todos os tipos` : motivo(k.errosSobra), ver: "erro" }),
-    kpi({ titulo: "Acuracidade", largo: true, valor: ok(k.acuracidade) ? fmtPct(k.acuracidade.valor) : null,
-      detalhe: ok(k.acuracidade) ? `${k.acuracidade.excede ? "Há mais sobras que OEs auditadas (vários blocos por auditoria) · " : ""}${k.acuracidade.valor >= META_ACURACIDADE ? "Dentro" : "Abaixo"} da meta · ${fmtInt(k.errosSobra.valor)} sobras em ${fmtInt(k.auditadas.valor)} OEs auditadas (${fmtPct(k.pctErros.valor)} de erro)` : motivo(k.pctErros),
-      extra: ok(k.acuracidade) ? barra({ valor: k.acuracidade.valor, meta: META_ACURACIDADE, cor: k.acuracidade.valor >= META_ACURACIDADE ? COR.ok : COR.alerta }) : "" }),
+    kpi({ titulo: "Cargas auditadas", valor: gok ? fmtInt(G.cargasAuditadas) : null, detalhe: gok ? `${fmtInt(G.auditorias)} auditorias · HashData e WYMS` : motivo(G), ver: "aud" }),
+    kpi({ titulo: "Cobertura de auditoria", valor: gok && G.cobertura != null ? fmtPct(G.cobertura) : null, detalhe: gok && G.cobertura != null ? `${fmtInt(G.cargasAuditadas)} cargas auditadas ÷ ${fmtInt(G.expedidas)} expedidas` : "Precisa de expedição e auditoria", extra: gok && G.cobertura != null ? barra({ valor: G.cobertura, cor: COR.aud }) : "" }),
+    kpi({ titulo: "Peso auditado", valor: gok ? `${fmtDec(G.pesoAuditado, 0)} kg` : null, detalhe: "Peso faturado das OEs auditadas, uma vez por OE" }),
+    kpi({ titulo: "Anomalias", valor: gok ? fmtInt(G.anomalias) : null, detalhe: gok ? `${fmtDec(G.pesoAnomalias, 1)} kg · HashData por OE com erro, WYMS por item divergente${G.incompletas ? ` · ${fmtInt(G.incompletas)} auditorias incompletas fora` : ""}` : motivo(G), ver: "erro-todas" }),
+    kpi({ titulo: "Perda contida", valor: gok ? fmtBRL(G.perdaContida) : null, detalhe: gok ? `Peso da anomalia × custo do item${G.semCusto ? ` · ${fmtInt(G.semCusto)} sem custo` : ""}${G.semKg ? ` · ${fmtInt(G.semKg)} sem peso` : ""}` : motivo(G) }),
+    kpi({ titulo: "Acuracidade", largo: true, valor: gok && G.acuracidade ? fmtPct(G.acuracidade.valor) : null,
+      detalhe: gok && G.acuracidade ? `${G.acuracidade.valor >= META_ACURACIDADE ? "Dentro" : "Abaixo"} da meta · ${fmtInt(G.acuracidade.erros)} auditorias com erro em ${fmtInt(G.acuracidade.den)}` : "Precisa de auditoria e base de erros (Check List Erros ou WYMS Detalhe)",
+      extra: gok && G.acuracidade ? barra({ valor: G.acuracidade.valor, meta: META_ACURACIDADE, cor: G.acuracidade.valor >= META_ACURACIDADE ? COR.ok : COR.alerta }) : "" }),
   ].join("");
   const pares = (itens) => parHbar({ itens, a: { chave: "aud", nome: "Auditorias", cor: COR.aud }, b: { chave: "erros", nome: "Erros localizados", cor: COR.err } });
   const placas = A.placas.length ? `<div class="duplo"><div>${hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.aud, cor: COR.aud }] })) })}<p class="un">Auditorias</p></div><div>${A.placasDevBase ? hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.devKg, cor: COR.dev }] })), formato: (n) => fmtDec(n, 1), unidade: " kg" }) : semBaseBloco({ motivo: "LEMG0148 não cobre a competência" })}<p class="un">Peso da devolução (kg)</p></div></div>` : `<p class="nota">Sem registros no recorte.</p>`;

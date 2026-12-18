@@ -116,6 +116,59 @@ export const SPECS = [
         item: COD(d.CDITEM), status: S(d.STATUS), tipoDiv: S(d.TIPODIVERGENCIA), pesoNota: NUM(d.QTPESONOTA), pesoRec: NUM(d.QTPESORECEBIDO), kgDiv: NUM(d.KGDIVERGENTES), dt, ref: dt.slice(0, 10) }];
     },
   },
+  // ---- WYMS (CSV): auditoria, conferente, detalhe, devolução física e pesagem. Só colunas listadas ficam guardadas.
+  {
+    id: "waud", nome: "WYMS Auditoria (0406119W)", grao: "auditoria finalizada",
+    req: ["ID", "OEVIAGEM", "FIMAUDITORIA", "TESTEDEADERENCIA"],
+    map(d) {
+      const status = UP(d.STATUS);
+      if (status && !/FINALIZ|CONCLU|REALIZ/.test(status)) return []; // cancelada não conta
+      const id = COD(d.ID), dt = DT(d.DATADEINICIO);
+      if (!id || !dt) return null;
+      return [{ id, dt, ref: dt.slice(0, 10), carga: COD(d.CARGA), oe: COD(d.OEVIAGEM), placa: PLACA(d.PLACA), tipo: S(d.TIPO), conferente: UP(d.CONFERENTE), agente: UP(d.AUDITOR), teste: UP(d.TESTEDEADERENCIA) === "SIM" }];
+    },
+  },
+  {
+    id: "wconf", nome: "WYMS Conferente (0406132W)", grao: "conferência da carga",
+    req: ["ID", "CARGA", "PLACA", "CONFERENTE", "TIPODACARGA", "AUDITORIA"],
+    map(d) {
+      const id = COD(d.ID), dt = DT(d.DATADEINICIO);
+      if (!id || !dt) return null;
+      return [{ id, dt, ref: dt.slice(0, 10), carga: COD(d.CARGA), placa: PLACA(d.PLACA), conferente: UP(d.CONFERENTE), processo: S(d.TIPODACARGA), agente: UP(d.AUDITOR) }];
+    },
+  },
+  {
+    id: "wdet", nome: "WYMS Detalhe da auditoria (0406120W)", grao: "palete/item conferido × auditado",
+    req: ["ID", "CONFERIDOPALLET", "CONFERIDOPRODUTO", "AUDITADOPRODUTO", "AUDITADOPESOTOTAL"],
+    map(d) {
+      const status = UP(d.STATUS);
+      if (/CANCEL/.test(status || "")) return []; // a maior parte do arquivo é cancelada
+      const id = COD(d.ID), dt = DT(d.DATADECRIACAO);
+      if (!id || !dt) return null;
+      return [{ id, dt, ref: dt.slice(0, 10), status, itemConf: COD(d.CONFERIDOPRODUTO), qtdConf: NUM(d.CONFERIDOQTD), pesoConf: NUM(d.CONFERIDOPESOTOTAL),
+        itemAud: COD(d.AUDITADOPRODUTO), qtdAud: NUM(d.AUDITADOQTD), pesoAud: NUM(d.AUDITADOPESOTOTAL) }];
+    },
+  },
+  {
+    id: "devfis", nome: "WYMS Devolução física (0403035W)", grao: "nota/item recebido",
+    req: ["DATA", "CARGA", "PLACA", "NF", "CODPRODUTO", "QTDNFCX", "QTDRECCX"],
+    map(d) {
+      const dt = DT(d.DATA);
+      if (!dt) return null;
+      return [{ dt, ref: dt.slice(0, 10), carga: COD(d.CARGA), placa: PLACA(d.PLACA), nf: COD(d.NF), item: COD(d.CODPRODUTO), qtdNf: NUM(d.QTDNFCX), qtdRec: NUM(d.QTDRECCX),
+        difCx: NUM(d.DIFCAIXAS), pesoNf: NUM(d.PESOLIQUIDONF), pesoRec: NUM(d.PESOLIQUIDORECEBIDO), tipo: UP(d.TIPO) }];
+    },
+  },
+  {
+    id: "balanca", nome: "WYMS Pesagem (0501107W)", grao: "pesagem de placa",
+    req: ["PLACA", "TIPODEOPERACAO", "DATAHORAABERTURADEPESO", "PESONF"],
+    map(d) {
+      if (S(d.MOTIVODAEXCLUSAO)) return [];
+      const dt = DT(d.DATAHORAABERTURADEPESO);
+      if (!dt) return null;
+      return [{ dt, ref: dt.slice(0, 10), placa: PLACA(d.PLACA), op: UP(d.TIPODEOPERACAO), oe: COD(d.OE), carga: COD(d.CARGA), pesoNf: NUM(d.PESONF), pesoDiv: NUM(d.PESODEDIVERGENCIA) }];
+    },
+  },
   { // cadastros: a carga nova substitui a anterior inteira (sem período)
     id: "item", nome: "Base Itens", grao: "item", dim: true,
     req: ["ITEM", "DESCRICAOITEM", "TPPESO", "KGMED"],

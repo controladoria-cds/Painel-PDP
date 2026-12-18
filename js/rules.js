@@ -108,7 +108,7 @@ const diasDoMes = (mes) => {
 
 /** Série por dia operacional: OEs expedidas, auditadas, erros (sobras) e kg devolvidos. */
 export function serieDiaria(data, mes) {
-  const exp = noMes(data.exp, mes), aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo));
+  const exp = noMes(data.exp, mes), aud = [...noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo)), ...noMes(data.waud, mes)];
   const sob = sobrasDe(noMes(data.erro, mes)), dev = noMes(data.dev, mes);
   return diasDoMes(mes).map((dia) => ({
     dia, exp: distintos(exp.filter((r) => r.ref === dia), "oe"), aud: distintos(aud.filter((r) => r.ref === dia), "oe"),
@@ -293,4 +293,67 @@ export function basesParadas(data, mes) {
   const fim = fimMes < novo ? fimMes : novo;
   const limite = new Date(Date.parse(fim) - 7 * 864e5).toISOString().slice(0, 10);
   return Object.entries(ult).filter(([, d]) => d < limite).sort((a, b) => a[1].localeCompare(b[1])).map(([id, ate]) => ({ id, ate }));
+}
+
+// ---------- Resumo geral: auditorias HashData (xlsx) + WYMS (CSV), como o painel antigo (core.metrics) ----------
+/** Faixa em que auditado ÷ conferido vale (fora dela a auditoria é incompleta e não gera erro). */
+const FAIXA_AUDITADO = [0.5, 1.5];
+const somaPor = (m, k, v) => { if (k != null) m.set(k, (m.get(k) ?? 0) + (v ?? 0)); };
+
+/** Divergências por item das auditorias WYMS do mês: 1 por item com |auditado − conferido| ≥ 1 caixa, auditoria completa. */
+function anomaliasWyms(data, mes, auds, I) {
+  const ids = new Set(auds.filter((a) => a.w).map((a) => a.id)), det = new Map();
+  for (const r of data.wdet || []) if (ids.has(r.id)) (det.get(r.id) || det.set(r.id, []).get(r.id)).push(r);
+  const out = []; let incompletas = 0;
+  for (const a of auds) {
+    if (!a.w) continue;
+    const rows = det.get(a.id) || [], qc = new Map(), qa = new Map(), pc = new Map(), pa = new Map();
+    let tc = 0, ta = 0;
+    for (const r of rows) { tc += r.qtdConf ?? 0; ta += r.qtdAud ?? 0; somaPor(qc, r.itemConf, r.qtdConf); somaPor(qa, r.itemAud, r.qtdAud); somaPor(pc, r.itemConf, r.pesoConf); somaPor(pa, r.itemAud, r.pesoAud); }
+    if (tc > 0 && (ta / tc < FAIXA_AUDITADO[0] || ta / tc > FAIXA_AUDITADO[1])) { incompletas++; continue; }
+    for (const item of new Set([...qc.keys(), ...qa.keys()])) {
+      const saldo = (qa.get(item) ?? 0) - (qc.get(item) ?? 0);
+      if (Math.abs(saldo) < 1) continue;
+      const dPeso = Math.abs((pa.get(item) ?? 0) - (pc.get(item) ?? 0)), kgMed = I.kgMed.get(item);
+      const kg = dPeso > 0 ? dPeso : kgMed != null ? Math.abs(saldo) * kgMed : null, c = custoKg(I, item, mes);
+      out.push({ chave: "W:" + a.id, id: a.id, item, tipo: saldo > 0 ? "SOBRA" : "FALTA", caixas: Math.abs(saldo), kg, valor: kg != null && c != null ? kg * c : null });
+    }
+  }
+  return { lista: out, incompletas };
+}
+
+export function resumoGeral(data, mes, meta = META_ACURACIDADE) {
+  const cH = cobre(data, "aud", mes), cW = cobre(data, "waud", mes);
+  if (!cH && !cW) return { estado: "sem-base", motivo: "Nenhuma base de auditoria cobre a competência" };
+  const I = indices(data), proc = new Map();
+  for (const r of data.wconf || []) if (!proc.has(r.id)) proc.set(r.id, r.processo);
+  const auds = new Map();
+  if (cH) for (const r of noMes(data.aud, mes)) if (ehExpedicao(r.processo) && !auds.has("H:" + r.id)) auds.set("H:" + r.id, { chave: "H:" + r.id, id: r.id, oe: r.oe });
+  if (cW) for (const r of noMes(data.waud, mes)) { const p = proc.get(r.id); if (p && !ehExpedicao(p)) continue; if (!auds.has("W:" + r.id)) auds.set("W:" + r.id, { chave: "W:" + r.id, id: r.id, oe: r.oe, carga: r.carga, w: true }); }
+  const lista = [...auds.values()], cargas = new Set(lista.map((a) => a.oe ?? "c" + a.carga));
+  // Peso auditado: peso da auditoria quando existe (checklist de erros), senão peso faturado da OE, uma vez por OE (o peso se repete em cada NF)
+  const pesoOe = new Map(); for (const r of data.exp || []) if (r.oe && r.peso != null && !pesoOe.has(r.oe)) pesoOe.set(r.oe, r.peso);
+  const pesoProprio = new Map(); for (const r of noMes(data.erro, mes)) if (r.pesoAud != null && !pesoProprio.has(r.id)) pesoProprio.set(r.id, r.pesoAud);
+  let peso = 0; const oesSemPeso = new Set();
+  for (const a of lista) { if (!a.w && pesoProprio.has(a.id)) peso += pesoProprio.get(a.id); else if (a.oe) oesSemPeso.add(a.oe); }
+  for (const oe of oesSemPeso) peso += pesoOe.get(oe) ?? 0;
+  // Anomalias: HashData (linha de divergência) + WYMS (item divergente)
+  const X = cH ? anomalias(data, mes) : null, W = cW && cobre(data, "wdet", mes) ? anomaliasWyms(data, mes, lista, I) : { lista: [], incompletas: 0 };
+  const sH = cH && cobre(data, "erro", mes) ? sobrasDe(noMes(data.erro, mes)) : [];
+  // O checklist de erros tem ID próprio: liga à auditoria pela OE
+  const oesSobra = new Set(sH.map((r) => r.oe).filter(Boolean));
+  const comErro = new Set([...lista.filter((a) => !a.w && a.oe && oesSobra.has(a.oe)).map((a) => a.chave), ...W.lista.map((x) => x.chave)]);
+  const base = lista.filter((a) => (a.w ? cobre(data, "wdet", mes) : cobre(data, "erro", mes)));
+  const erros = base.filter((a) => comErro.has(a.chave)).length;
+  const kgW = W.lista.reduce((s, x) => s + (x.kg ?? 0), 0), vW = W.lista.reduce((s, x) => s + (x.valor ?? 0), 0);
+  const expOes = new Set(noMes(data.exp, mes).map((r) => r.oe)), expedidas = cobre(data, "exp", mes) ? expOes.size : null;
+  const auditadasEmExp = expedidas != null ? [...cargas].filter((o) => expOes.has(o)).length : null;
+  return {
+    // anomalias HashData: 1 por OE com erro (bate com os 34 de abril do legado)
+    estado: "ok", auditorias: lista.length, cargasAuditadas: cargas.size, pesoAuditado: peso, expedidas,
+    cobertura: expedidas ? auditadasEmExp / expedidas : null,
+    anomalias: (cH ? new Set(noMes(data.erro, mes).filter((r) => !r.processo || ehExpedicao(r.processo)).map((r) => r.oe ?? "i" + r.id)).size : 0) + W.lista.length, pesoAnomalias: (X?.kg ?? 0) + kgW, perdaContida: (X?.valor ?? 0) + vW,
+    semKg: W.lista.filter((x) => x.kg == null).length, semCusto: W.lista.filter((x) => x.valor == null).length, incompletas: W.incompletas,
+    acuracidade: base.length ? { valor: Math.max(0, 1 - erros / base.length), erros, den: base.length, meta, excede: erros > base.length } : null,
+  };
 }

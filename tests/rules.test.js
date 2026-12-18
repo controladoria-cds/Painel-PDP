@@ -187,3 +187,25 @@ test("basesParadas: base que termina antes do fim do mês é avisada", async () 
   assert.deepEqual(basesParadas(d, "2026-12"), [{ id: "aud", ate: "2026-11-25" }]);
   assert.deepEqual(basesParadas(d, "2026-11"), []);
 });
+
+test("resumoGeral: auditoria WYMS com divergência vira anomalia, kg, perda e acuracidade", async () => {
+  const { resumoGeral } = await import("../js/rules.js");
+  const { lerCsv } = await import("../js/csv.js");
+  assert.deepEqual(lerCsv(new TextEncoder().encode('A;B\n1;"x;y"\n')), [["A", "B"], ["1", "x;y"]]);
+  const d = {
+    exp: [{ oe: "100", peso: 1000, ref: "2026-12-02" }, { oe: "100", peso: 1000, ref: "2026-12-02" }, { oe: "200", peso: 500, ref: "2026-12-03" }],
+    waud: [{ id: "1", oe: "100", carga: "c1", ref: "2026-12-02" }, { id: "2", oe: "200", carga: "c2", ref: "2026-12-03" }],
+    wdet: [
+      { id: "1", ref: "2026-12-02", itemConf: "9", qtdConf: 10, pesoConf: 0, itemAud: "9", qtdAud: 10, pesoAud: 0 },
+      { id: "2", ref: "2026-12-03", itemConf: "9", qtdConf: 10, pesoConf: 0, itemAud: "8", qtdAud: 13, pesoAud: 0 },
+      { id: "2", ref: "2026-12-03", itemConf: "8", qtdConf: 0, pesoConf: 0, itemAud: "9", qtdAud: 0, pesoAud: 0 },
+    ],
+    item: [{ item: "8", kgMed: 6 }], custo: [{ filial: "1", item: "8", mes: "2026-12", custo: 5 }],
+  };
+  const g = resumoGeral(d, "2026-12");
+  assert.equal(g.cargasAuditadas, 2); assert.equal(g.pesoAuditado, 1500); // peso da OE uma vez, mesmo com 2 NFs
+  assert.equal(g.anomalias, 2); // item 9 faltou 10, item 8 sobrou 13
+  assert.equal(g.acuracidade.erros, 1); assert.equal(g.acuracidade.den, 2); assert.equal(g.acuracidade.valor, 0.5);
+  assert.equal(g.semKg, 1); // item 9 sem kg médio
+  assert.equal(g.pesoAnomalias, 78); assert.equal(g.perdaContida, 390); // 13 cx × 6 kg × R$ 5
+});

@@ -28,6 +28,21 @@ Conceito herdado do painel legado (Automação CD Itajaí), reimplementado em `j
 - Fonte cobre o mês quando algum arquivo importado tem período que o inclui. Contagem 0 dentro da cobertura é zero. Fora dela, `Sem base`.
 - Sem Base Itens ou Custo Item, kg e R$ ficam `Sem base` (não zero).
 
+## WYMS e resumo geral (porte do painel antigo, `resumoGeral`)
+| Indicador | Regra | Conferência |
+|---|---|---|
+| Auditorias | HashData (Check List, processo Expedição) + WYMS 0406119W finalizadas; cargas = OEs distintas | Dez/2026: 9 (igual ao legado) |
+| Peso auditado | peso faturado da OE, uma vez por OE (o peso se repete em cada NF); peso da coleta quando existe | Dez/2026: 116.112,74 kg (igual) |
+| Anomalias | WYMS: item com \|auditado − conferido\| ≥ 1 cx, auditoria com auditado÷conferido entre 0,5 e 1,5; HashData: 1 por OE com erro | Dez: 1 (igual); Abr: 34 (igual ao app antigo) |
+| Peso das anomalias | peso auditado − conferido do item; sem peso: caixas × KG MED | Dez: 498 kg (igual) |
+| Perda contida | kg × custo do item no mês (Custo Item) | Dez: R$ 2.824,19 (legado R$ 2.824) |
+| Acuracidade | 1 − auditorias com erro ÷ auditorias | Dez: 88,89% (igual) |
+
+- Desde jul/2026 as auditorias estão no WYMS; o Check List HashData quase não tem registro depois de julho.
+- CSV WYMS lido: 0406119W, 0406132W, 0406120W, 0403035W, 0501107W (até 60 MB cada). 0406107W (separador, 100+ MB) ainda não.
+- Devolução física (0403035W) e pesagem (0501107W) já são lidas, mas o vínculo OE → devolução → erro por agente ainda não está nas telas.
+- Abril/2026 do Excel antigo (erros 10, auditorias 152, peso 740 mil kg) não bate: o Excel usou outra versão das bases.
+
 ## Pendentes
 - Cliente da LFTG0171 pode ser pessoa física: fica só no navegador de quem importa.
 - Testes por transportador: Base Transportadores ausente.
