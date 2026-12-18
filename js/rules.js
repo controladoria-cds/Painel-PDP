@@ -7,8 +7,9 @@ export const LIMITE_PREFRIO_C = 0; // hipótese do legado: temperatura > limite 
 export const JANELA_DEV_AUDITORIA_DIAS = 30; // devolução → auditoria da OE (legado: até 30 dias antes)
 export const JANELA_ADERENCIA_DIAS = 15; // teste → retorno por placa + item (legado: 15 dias)
 export const PERIODICAS = ["exp", "aud", "erro", "teste", "amostra", "prefrio", "dev", "devdet"];
+export const WYMS = ["waud", "wconf", "wdet", "devfis", "balanca", "wsep"]; // bases WYMS (CSV/xlsx): também definem os meses disponíveis
 export const CADASTROS = ["item", "custo", "frete"];
-export const FONTES = [...PERIODICAS, ...CADASTROS];
+export const FONTES = [...PERIODICAS, ...WYMS, ...CADASTROS];
 
 const mesDe = (ref) => ref.slice(0, 7);
 const noMes = (rows, mes) => (rows || []).filter((r) => mesDe(r.ref) === mes);
@@ -33,7 +34,7 @@ function ranking(map, n = 5) {
 /** Competências presentes em qualquer fonte periódica, da mais nova para a mais antiga. */
 export function meses(data) {
   const s = new Set();
-  for (const id of PERIODICAS) for (const r of data[id] || []) s.add(mesDe(r.ref));
+  for (const id of [...PERIODICAS, ...WYMS]) for (const r of data[id] || []) s.add(mesDe(r.ref));
   return [...s].sort().reverse();
 }
 
