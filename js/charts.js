@@ -45,4 +45,30 @@ export function barra({ valor, meta = null, cor = "var(--ok)", rotuloMeta = "met
   return `<div class="barra" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${(v * 100).toFixed(1)}"><span class="barra-v" style="width:${v * 100}%;background:${cor}"></span>${marca}</div>`;
 }
 
+export const COR = { exp: "#8fa8c8", aud: "#1f3a5f", err: "#a8402f", dev: "#3f6190", neutro: "#c4b99f", ok: "#1f3a5f", alerta: "#a8402f" };
+
+/**
+ * Barras horizontais em HTML. linhas: [{rot, segs:[{v, cor, nome}], texto}]. Escala comum a todas as linhas (ou `max`).
+ * Tooltip nativo (title) com o rótulo e cada série; o valor aparece escrito ao lado da barra.
+ */
+export function hbar({ linhas, formato = fmtInt, max = null, unidade = "" }) {
+  const m = max ?? Math.max(1e-9, ...linhas.map((l) => l.segs.reduce((a, g) => a + (g.v || 0), 0)));
+  if (!linhas.length) return `<p class="nota">Sem registros no recorte.</p>`;
+  return linhas.map((l) => {
+    const tot = l.segs.reduce((a, g) => a + (g.v || 0), 0);
+    const tip = `${l.rot}\n` + l.segs.map((g) => `${g.nome ? g.nome + ": " : ""}${formato(g.v || 0)}${unidade}`).join("\n");
+    return `<div class="hbar" title="${esc(tip)}"><span class="rot">${esc(l.rot)}</span><span class="trilho">${l.segs.map((g) => `<i style="width:${((g.v || 0) / m) * 100}%;background:${g.cor}"></i>`).join("")}</span><span class="val">${l.texto ?? formato(tot) + unidade}</span></div>`;
+  }).join("");
+}
+
+/** Duas séries por item, uma barra de cada, na mesma escala. */
+export function parHbar({ itens, a, b }) {
+  const max = Math.max(1e-9, ...itens.flatMap((i) => [i[a.chave] || 0, i[b.chave] || 0]));
+  return itens.map((i) => `<div class="par"><div class="par-t">${esc(i.nome)}</div>${hbar({ max, linhas: [
+    { rot: a.nome, segs: [{ v: i[a.chave], cor: a.cor, nome: a.nome }], texto: (a.formato || fmtInt)(i[a.chave] || 0) },
+    { rot: b.nome, segs: [{ v: i[b.chave], cor: b.cor, nome: b.nome }], texto: (b.formato || fmtInt)(i[b.chave] || 0) }] })}</div>`).join("") || `<p class="nota">Sem registros no recorte.</p>`;
+}
+
+export const legenda = (itens) => `<div class="legenda">${itens.map((s) => `<span><i style="background:${s.cor}"></i>${esc(s.nome)}</span>`).join("")}</div>`;
+
 export { esc };

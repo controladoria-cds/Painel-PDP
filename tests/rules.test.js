@@ -1,11 +1,11 @@
 // Vínculos e regras por processo. Dados sintéticos.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, registros, resumoFontes } from "../js/rules.js";
+import { kpis, cobre, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, registros, resumoFontes } from "../js/rules.js";
 
 const M = "2026-03";
 const base = () => ({
-  exp: [{ oe: "1", nf: "N1", placa: "AAA1A11", ref: "2026-03-05" }, { oe: "2", nf: "N2", placa: "BBB2B22", ref: "2026-03-06" }],
+  exp: [{ filial: "10", oe: "1", nf: "N1", placa: "AAA1A11", ref: "2026-03-05" }, { filial: "10", oe: "2", nf: "N2", placa: "BBB2B22", ref: "2026-03-06" }],
   aud: [
     { id: "a1", oe: "1", placa: "AAA1A11", ref: "2026-03-05", processo: "EXPEDIÇÃO", conferente: "CONF 1", separador: "SEP 1", agente: "AG 1" },
     { id: "a2", oe: "2", placa: "BBB2B22", ref: "2026-03-06", processo: "EXPEDIÇÃO", conferente: "CONF 1", separador: "SEP 2", agente: "AG 1" },
@@ -24,7 +24,7 @@ const base = () => ({
     { filial: "10", nf: "D3", nfRef: "N9", ref: "2026-03-12", cliente: "Cliente B", motivo: "1", dsMotivo: "Avaria", item: "42", nmItem: "Coxa", peso: 5 },
     { filial: "20", nf: "D1", nfRef: "N1", ref: "2026-03-10", cliente: "Cliente C", motivo: "1", dsMotivo: "Avaria", item: "42", nmItem: "Coxa", peso: 1 }, // mesma NF em outra filial
   ],
-  devdet: [{ viagem: "V1", placa: "AAA1A11", item: "42", ref: "2026-03-12", pesoNota: 7 }, { viagem: "V7", placa: "CCC3C33", item: "50", ref: "2026-03-20", pesoNota: 3 }],
+  devdet: [{ viagem: "V0", placa: "ZZZ0Z00", item: "0", ref: "2026-03-01", pesoNota: 1 }, { viagem: "V1", placa: "AAA1A11", item: "42", ref: "2026-03-12", pesoNota: 7 }, { viagem: "V7", placa: "CCC3C33", item: "50", ref: "2026-03-20", pesoNota: 3 }],
   teste: [
     { id: "t1", oe: "1", placa: "AAA1A11", ref: "2026-03-05", itens: [{ item: "42", qtd: 1 }] }, // retorna pela viagem
     { id: "t2", oe: "9", placa: "CCC3C33", ref: "2026-03-10", itens: [{ item: "50", qtd: 1 }] }, // retorna por placa+item em 15 dias
@@ -58,7 +58,8 @@ test("anomalias: sem Base Itens/Custo, kg e valor ficam sem-base", () => {
   const d = base(); d.item = []; d.custo = [];
   const a = anomalias(d, M);
   assert.equal(a.kgEstado, "sem-base");
-  assert.equal(a.valor, 0);
+  assert.equal(a.valor, null);
+  assert.equal(a.valorEstado, "sem-base");
 });
 
 test("auditorias: ranking por pessoa, placa com devolução calculada à parte", () => {
@@ -81,8 +82,8 @@ test("devolução: NF repetida em filiais diferentes conta duas vezes; top e not
 test("devolução → auditoria: NF → OE no Expedido → auditoria até 30 dias antes; NF sem OE vai à parte", () => {
   const v = devolucoes(base(), M).vinculo;
   assert.equal(v.estado, "ok");
-  assert.equal(v.kgAud, 30 + 20 + 1); // D1 (N1→OE1), D2 (N2→OE2) e D1 da filial 20 (N1)
-  assert.equal(v.kgSemOe, 5); // N9 não existe no Expedido
+  assert.equal(v.kgAud, 30 + 20); // D1 (N1→OE1) e D2 (N2→OE2), filial 10
+  assert.equal(v.kgSemOe, 5 + 1); // N9 não existe; N1 da filial 20 não é a N1 da filial 10
   assert.equal(v.kgSemAud, 0);
 });
 
@@ -137,4 +138,45 @@ test("sem base fora da cobertura; registros e resumo", () => {
   assert.equal(registros(base(), "erro", M).length, 1);
   assert.equal(registros(base(), "erro-todas", M).length, 3);
   assert.ok(resumoFontes(base()).find((f) => f.id === "item").cadastro);
+});
+
+test("devolução → auditoria: auditoria fora da janela de 30 dias não conta", () => {
+  const d = base(); d.dev = [{ filial: "10", nf: "D9", nfRef: "N1", ref: "2026-04-20", cliente: "C", motivo: "1", dsMotivo: "x", item: "42", peso: 8 }];
+  d.exp.push({ filial: "10", oe: "9", nf: "N7", ref: "2026-04-18" }); d.aud.push({ id: "z", oe: "9", ref: "2026-04-18", processo: "EXPEDIÇÃO" });
+  const v = devolucoes(d, "2026-04").vinculo;
+  assert.equal(v.estado, "ok");
+  assert.equal(v.kgSemAud, 8); // OE 1 foi auditada em 05/03: mais de 30 dias antes de 20/04
+});
+
+test("aderência: limite exato de 15 dias entra; 16 não", () => {
+  const d = base(); d.teste = [{ id: "a", oe: "8", placa: "PPP1P11", ref: "2026-03-01", itens: [{ item: "7" }] }, { id: "b", oe: "8", placa: "QQQ1Q11", ref: "2026-03-01", itens: [{ item: "7" }] }];
+  d.devdet.push({ viagem: "Vx", placa: "PPP1P11", item: "7", ref: "2026-03-16", pesoNota: 1 }, { viagem: "Vy", placa: "QQQ1Q11", item: "7", ref: "2026-03-17", pesoNota: 1 });
+  const por = Object.fromEntries(aderencia(d, M).linhas.map((t) => [t.id, t.resultado]));
+  assert.deepEqual(por, { a: "retornou", b: "nao-retornou" });
+});
+
+test("cobertura: mês no meio de dois arquivos que não o cobrem não vira zero", () => {
+  const d = { aud: [{ id: "1", oe: "1", ref: "2026-01-10", processo: "EXPEDIÇÃO" }, { id: "2", oe: "2", ref: "2026-03-10", processo: "EXPEDIÇÃO" }] };
+  assert.equal(cobre(d, "aud", "2026-02"), true); // sem arquivos: vale o intervalo das linhas
+  d._arq = { aud: [{ min: "2026-01-10", max: "2026-01-31" }, { min: "2026-03-01", max: "2026-03-10" }] };
+  assert.equal(cobre(d, "aud", "2026-02"), false);
+  assert.equal(cobre(d, "aud", "2026-03"), true);
+});
+
+test("acuracidade: sobras e auditadas no mesmo universo (processo) e nunca negativa", () => {
+  const d = base();
+  d.erro = [{ id: "x", bloco: 1, ref: "2026-03-05", tipo: "SOBRA", processo: "RECEBIMENTO" }]; // outro processo: fora
+  assert.equal(kpis(d, M).errosSobra.valor, 0);
+  d.erro = Array.from({ length: 5 }, (_, i) => ({ id: "e" + i, bloco: 1, ref: "2026-03-05", tipo: "SOBRA", processo: "EXPEDIÇÃO" })); // 5 sobras, 2 auditadas
+  const k = kpis(d, M);
+  assert.equal(k.acuracidade.valor, 0);
+  assert.equal(k.acuracidade.excede, true);
+});
+
+test("pré-frio: OEs que não estão no Expedido não passam de 100%; sem OE expedida é sem-base", () => {
+  const d = base(); d.prefrio = [{ oe: "1", ref: "2026-03-05", temp: -1 }, { oe: "1", ref: "2026-03-05", temp: -2 }, { oe: "77", ref: "2026-03-05", temp: -2 }];
+  assert.equal(prefrio(d, M).cobertura.valor, 0.5);
+  assert.equal(kpis(d, M).prefrio.valor, 0.5);
+  d.exp = [{ filial: "10", oe: "5", nf: "x", ref: "2026-02-01" }, { filial: "10", oe: "6", nf: "y", ref: "2026-04-01" }];
+  assert.equal(kpis(d, M).prefrio.estado, "sem-base");
 });

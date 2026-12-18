@@ -93,6 +93,14 @@ details { margin-top: 10px; font-size: 0.875rem; } summary { cursor: pointer; co
 .hbar .trilho i { display: block; height: 100%; }
 .hbar .val { text-align: right; min-width: 3.5em; }
 
+.un { margin: -4px 0 10px; font-size: 0.8125rem; color: var(--muted); }
+.duplo { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; } @media (max-width: 640px) { .duplo { grid-template-columns: 1fr; } }
+.par { margin-bottom: 12px; } .par-t { font-size: 0.875rem; font-weight: 600; margin-bottom: 2px; }
+.controle { max-width: 220px; margin-bottom: 4px; } .controle input { font: inherit; min-height: 44px; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surf); color: var(--ink); }
+.cli { margin: 0; } .cli summary { display: grid; grid-template-columns: minmax(80px, 160px) 1fr auto; gap: 6px 12px; align-items: center; font-size: 0.875rem; color: var(--ink); min-height: 32px; }
+.cli .trilho { height: 14px; background: rgba(20, 35, 58, .1); border-radius: 3px; overflow: hidden; display: flex; } .cli .trilho i { display: block; height: 100%; }
+.notas { margin: 4px 0 8px 12px; padding: 0 0 0 16px; font-size: 0.8125rem; color: var(--muted); }
+.vazio-pg { max-width: 560px; padding: 24px 0; } .vazio-pg h2 { font-size: 1.25rem; font-weight: 600; margin-bottom: 8px; }
 .tabela { width: 100%; border-collapse: collapse; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
 .tabela th, .tabela td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); }
 .tabela th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--surf); }

@@ -83,7 +83,7 @@ export const SPECS = [
     map(d) {
       const dt = DT(d.DTFATURAMENTONFS);
       if (!dt) return null;
-      return [{ oe: COD(d.NRORDEMEMBARQUETRC), nf: COD(d.CDNOTAFISCAL), placa: PLACA(d.CDPLACAVEICULO), dt, ref: dataAjustada(dt),
+      return [{ filial: COD(d.CDFILIAL), oe: COD(d.NRORDEMEMBARQUETRC), nf: COD(d.CDNOTAFISCAL), placa: PLACA(d.CDPLACAVEICULO), dt, ref: dataAjustada(dt),
         peso: NUM(d.QTPESOBRUTO), tipo: S(d.TPFATURAMENTO) }];
     },
   },

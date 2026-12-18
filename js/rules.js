@@ -17,6 +17,9 @@ const soma = (rows, campo) => rows.reduce((a, r) => a + (r[campo] ?? 0), 0);
 const dias = (a, b) => Math.round((Date.UTC(...b.split("-").map((x, i) => (i === 1 ? x - 1 : +x))) - Date.UTC(...a.split("-").map((x, i) => (i === 1 ? x - 1 : +x)))) / 864e5);
 const ehExpedicao = (p) => norm(p) === "EXPEDICAO";
 const ehSobra = (t) => norm(t) === "SOBRA";
+/** Sobras do mês no mesmo universo das auditorias: processo EXPEDIÇÃO (checklist sem processo preenchido entra). */
+const sobrasDe = (rows) => (rows || []).filter((r) => ehSobra(r.tipo) && (!r.processo || ehExpedicao(r.processo)));
+const chaveNf = (filial, nf) => `${filial ?? ""}|${nf}`;
 const ok = (valor, extra = {}) => ({ estado: "ok", valor, ...extra });
 const semBase = (motivo) => ({ estado: "sem-base", valor: null, motivo });
 const razao = (num, den, motivo) => (den > 0 ? ok(num / den, { num, den }) : semBase(motivo));
@@ -38,6 +41,9 @@ export function meses(data) {
 export function cobre(data, id, mes) {
   const rows = data[id] || [];
   if (!rows.length) return false;
+  // Com os arquivos importados, vale a união dos períodos de cada um: um mês que nenhum arquivo cobre não vira zero.
+  const arq = (data._arq?.[id] || []).filter((a) => a.min && a.max);
+  if (arq.length) return arq.some((a) => mesDe(a.min) <= mes && mes <= mesDe(a.max));
   let min = "9999", max = "0000";
   for (const r of rows) { if (r.ref < min) min = r.ref; if (r.ref > max) max = r.ref; }
   return mesDe(min) <= mes && mes <= mesDe(max);
@@ -62,20 +68,22 @@ function indices(data) {
   for (const o of tmp.values()) { const l = I.custo.get(o.item) || []; l.push([o.mes, o.s / o.n]); I.custo.set(o.item, l); }
   for (const l of I.custo.values()) l.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   for (const r of data.frete || []) { if (r.viagem) I.viagemPorOe.set(r.oe, r.viagem); if (r.placa) I.placaPorOe.set(r.oe, r.placa); }
-  for (const r of data.exp || []) { if (r.nf && !I.expPorNf.has(r.nf)) I.expPorNf.set(r.nf, r.oe); if (r.placa && r.oe && !I.placaPorOe.has(r.oe)) I.placaPorOe.set(r.oe, r.placa); }
-  for (const r of data.aud || []) { if (!r.oe) continue; const l = I.audPorOe.get(r.oe) || []; l.push(r.ref); I.audPorOe.set(r.oe, l); }
+  for (const r of data.exp || []) { if (r.nf && !I.expPorNf.has(chaveNf(r.filial, r.nf))) I.expPorNf.set(chaveNf(r.filial, r.nf), r.oe); if (r.placa && r.oe && !I.placaPorOe.has(r.oe)) I.placaPorOe.set(r.oe, r.placa); }
+  for (const r of data.aud || []) { if (!r.oe || !ehExpedicao(r.processo)) continue; const l = I.audPorOe.get(r.oe) || []; l.push(r.ref); I.audPorOe.set(r.oe, l); }
   for (const r of data.devdet || []) {
     if (r.viagem) (I.devdetPorViagem.get(r.viagem) || I.devdetPorViagem.set(r.viagem, []).get(r.viagem)).push(r);
     if (r.placa) (I.devdetPorPlaca.get(r.placa) || I.devdetPorPlaca.set(r.placa, []).get(r.placa)).push(r);
   }
   return I;
 }
+/** NF da devolução → OE. NF referenciada primeiro; filial igual quando o Expedido a traz, senão só pela nota. */
+const oeDaNf = (I, r) => I.expPorNf.get(chaveNf(r.filial, r.nfRef)) ?? I.expPorNf.get(chaveNf(null, r.nfRef)) ?? I.expPorNf.get(chaveNf(r.filial, r.nf)) ?? I.expPorNf.get(chaveNf(null, r.nf));
 const custoKg = (I, item, mes) => { const l = I.custo.get(item); if (!l) return null; let v = null; for (const [m, c] of l) { if (m <= mes) v = c; else break; } return v; };
 
 // ---------- KPIs centrais (expedição, auditoria, erros, acuracidade) ----------
 export function kpis(data, mes, meta = META_ACURACIDADE) {
   const exp = noMes(data.exp, mes), aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo)), erro = noMes(data.erro, mes);
-  const sobras = erro.filter((r) => ehSobra(r.tipo)), dev = noMes(data.dev, mes), pre = noMes(data.prefrio, mes);
+  const sobras = sobrasDe(erro), dev = noMes(data.dev, mes), pre = noMes(data.prefrio, mes);
   const c = (id) => cobre(data, id, mes);
 
   const expedidas = c("exp") ? ok(distintos(exp, "oe")) : semBase("Expedido Mês não cobre a competência");
@@ -83,13 +91,12 @@ export function kpis(data, mes, meta = META_ACURACIDADE) {
   const errosSobra = c("erro") ? ok(new Set(sobras.map((r) => r.id + "|" + r.bloco)).size, { divergencias: erro.length }) : semBase("Check List Erros não cobre a competência");
   const cobertura = expedidas.estado === "ok" && auditadas.estado === "ok" ? razao(auditadas.valor, expedidas.valor, "Sem OEs expedidas") : semBase("Precisa de expedição e auditoria");
   const pctErros = auditadas.estado === "ok" && errosSobra.estado === "ok" ? razao(errosSobra.valor, auditadas.valor, "Sem OEs auditadas") : semBase("Precisa de auditoria e erros");
-  const acuracidade = pctErros.estado === "ok" ? ok(1 - pctErros.valor, { num: pctErros.den - pctErros.num, den: pctErros.den, meta }) : semBase(pctErros.motivo);
+  const acuracidade = pctErros.estado === "ok" ? ok(Math.max(0, 1 - pctErros.valor), { num: pctErros.den - pctErros.num, den: pctErros.den, meta, excede: pctErros.num > pctErros.den }) : semBase(pctErros.motivo);
   const devolucao = c("dev") ? ok(soma(dev, "peso"), { nfs: new Set(dev.map((r) => r.filial + "|" + r.nf)).size, clientes: distintos(dev, "cliente") }) : semBase("LFTG0171 não cobre a competência");
   let prefrio = semBase("Pré-frio não cobre a competência");
   if (c("prefrio") && expedidas.estado === "ok") {
-    const comTemp = pre.filter((r) => r.temp != null);
-    prefrio = ok(razao(distintos(pre, "oe"), expedidas.valor, "Sem OEs expedidas").valor, {
-      oes: distintos(pre, "oe"), den: expedidas.valor, media: comTemp.length ? soma(comTemp, "temp") / comTemp.length : null, medicoes: pre.length });
+    const comTemp = pre.filter((r) => r.temp != null), oesExp = new Set(exp.map((r) => r.oe)), oesPre = new Set(pre.map((r) => r.oe).filter((o) => o != null && oesExp.has(o)));
+    prefrio = { ...razao(oesPre.size, expedidas.valor, "Sem OEs expedidas"), oes: oesPre.size, den: expedidas.valor, media: comTemp.length ? soma(comTemp, "temp") / comTemp.length : null, medicoes: pre.length };
   }
   return { expedidas, auditadas, errosSobra, cobertura, pctErros, acuracidade, devolucao, prefrio };
 }
@@ -102,7 +109,7 @@ const diasDoMes = (mes) => {
 /** Série por dia operacional: OEs expedidas, auditadas, erros (sobras) e kg devolvidos. */
 export function serieDiaria(data, mes) {
   const exp = noMes(data.exp, mes), aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo));
-  const sob = noMes(data.erro, mes).filter((r) => ehSobra(r.tipo)), dev = noMes(data.dev, mes);
+  const sob = sobrasDe(noMes(data.erro, mes)), dev = noMes(data.dev, mes);
   return diasDoMes(mes).map((dia) => ({
     dia, exp: distintos(exp.filter((r) => r.ref === dia), "oe"), aud: distintos(aud.filter((r) => r.ref === dia), "oe"),
     erros: new Set(sob.filter((r) => r.ref === dia).map((r) => r.id + "|" + r.bloco)).size, devKg: soma(dev.filter((r) => r.ref === dia), "peso"),
@@ -112,7 +119,7 @@ export function serieDiaria(data, mes) {
 // ---------- Auditorias e produtividade ----------
 export function auditorias(data, mes) {
   const k = kpis(data, mes);
-  const aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo)), sob = noMes(data.erro, mes).filter((r) => ehSobra(r.tipo));
+  const aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo)), sob = sobrasDe(noMes(data.erro, mes));
   const I = indices(data);
   // Por pessoa: auditorias = IDs distintos em que aparece; erros = sobras (ID + bloco) atribuídas a ela. Uma auditoria conta para cada pessoa envolvida.
   const porPessoa = (campo) => {
@@ -130,7 +137,7 @@ export function auditorias(data, mes) {
   const placas = [...audPlaca.entries()].map(([p, s]) => ({ nome: p, aud: s.size, devKg: devKgPlaca.get(p) ?? 0 }))
     .sort((x, y) => y.aud - x.aud || x.nome.localeCompare(y.nome, "pt-BR")).slice(0, 5);
   const oes = new Map();
-  for (const r of sob) if (r.oe) oes.set(r.oe, (oes.get(r.oe) || 0) + (r.qtd != null ? Math.abs(r.qtd) : 1));
+  for (const r of sob) if (r.oe) oes.set(r.oe, (oes.get(r.oe) || 0) + 1); // divergências (ID + bloco) por OE
   const topOes = [...oes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([oe, v]) => ({ nome: oe, v }));
   return { kpis: k, serie: serieDiaria(data, mes), conferentes: porPessoa("conferente"), separadores: porPessoa("separador"), agentes: porPessoa("agente"), placas,
     placasDevBase: cobre(data, "devdet", mes), topOes, temDescricao: I.descItem.size > 0 };
@@ -158,8 +165,8 @@ export function anomalias(data, mes) {
   return {
     estado: "ok",
     ocorrencias: lin.length, qtd: lin.reduce((a, r) => a + (r.qtd != null ? Math.abs(r.qtd) : 0), 0),
-    kg: soma(comKg, "kg"), kgLinhas: comKg.length, valor: soma(comValor, "valor"), valorLinhas: comValor.length,
     kgEstado: I.kgMed.size ? "ok" : "sem-base", valorEstado: I.custo.size && I.kgMed.size ? "ok" : "sem-base",
+    kg: I.kgMed.size ? soma(comKg, "kg") : null, kgLinhas: comKg.length, valor: I.custo.size && I.kgMed.size ? soma(comValor, "valor") : null, valorLinhas: comValor.length,
     porDia, porProcesso: rot(grupo((r) => r.processo ?? "Sem processo")), porFuncao: rot(grupo((r) => r.quem ?? "Sem função")),
     porTipo: rot(grupo((r) => r.tipo ?? "Sem tipo")), colaboradores: rot(grupo((r) => r.colaborador)),
     itens: rot(grupo((r) => r.item), (k) => `${k}${I.descItem.get(k) ? " · " + I.descItem.get(k) : ""}`),
@@ -170,17 +177,18 @@ export function anomalias(data, mes) {
 export function devolucoes(data, mes) {
   if (!cobre(data, "dev", mes)) return { estado: "sem-base", motivo: "LFTG0171 não cobre a competência" };
   const I = indices(data), rows = noMes(data.dev, mes);
+  const rotulo = (campo, desc) => { const t = new Map(); for (const r of rows) if (r[campo] != null && r[desc] && !t.has(r[campo])) t.set(r[campo], r[desc]); return (k) => `${k}${t.has(k) ? " · " + t.get(k) : ""}`; };
   const m = (chave, f) => { const g = new Map(); for (const r of rows) { const k = chave(r); if (k == null) continue; const o = g.get(k) || { v: 0, n: 0 }; o.v += r.peso ?? 0; o.n++; g.set(k, o); } return ranking(g).map(([k, o]) => ({ nome: f ? f(k, o) : k, v: o.v, n: o.n, chave: k })); };
   const clientes = m((r) => r.cliente).map((c) => {
     const notas = new Map();
-    for (const r of rows) if (r.cliente === c.chave) { const o = notas.get(r.nf) || { v: 0, n: 0 }; o.v += r.peso ?? 0; o.n++; notas.set(r.nf, o); }
-    return { ...c, notas: ranking(notas, 3).map(([nf, o]) => ({ nf, v: o.v })) };
+    for (const r of rows) if (r.cliente === c.chave) { const o = notas.get(chaveNf(r.filial, r.nf)) || { v: 0, n: 0, nf: r.nf }; o.v += r.peso ?? 0; o.n++; notas.set(chaveNf(r.filial, r.nf), o); }
+    return { ...c, notas: ranking(notas, 3).map(([, o]) => ({ nf: o.nf, v: o.v })) };
   });
   // Vínculo devolução → auditoria: NF (ou NF ref) → OE no Expedido → auditoria da OE até 30 dias antes da devolução
   let kgAud = 0, kgSemAud = 0, kgSemOe = 0;
-  const temExp = (data.exp || []).length > 0 && (data.aud || []).length > 0;
+  const temExp = cobre(data, "exp", mes) && cobre(data, "aud", mes);
   if (temExp) for (const r of rows) {
-    const oe = I.expPorNf.get(r.nf) ?? I.expPorNf.get(r.nfRef);
+    const oe = oeDaNf(I, r);
     const kg = r.peso ?? 0;
     if (!oe) { kgSemOe += kg; continue; }
     const auditada = (I.audPorOe.get(oe) || []).some((d) => d <= r.ref && dias(d, r.ref) <= JANELA_DEV_AUDITORIA_DIAS);
@@ -188,10 +196,10 @@ export function devolucoes(data, mes) {
   }
   return {
     estado: "ok", kg: soma(rows, "peso"), nfs: new Set(rows.map((r) => r.filial + "|" + r.nf)).size, clientesN: distintos(rows, "cliente"), linhas: rows.length,
-    itens: m((r) => r.item, (k) => `${k}${rows.find((r) => r.item === k)?.nmItem ? " · " + rows.find((r) => r.item === k).nmItem : ""}`),
-    motivos: m((r) => r.motivo, (k) => `${k}${rows.find((r) => r.motivo === k)?.dsMotivo ? " · " + rows.find((r) => r.motivo === k).dsMotivo : ""}`),
+    itens: m((r) => r.item, rotulo("item", "nmItem")),
+    motivos: m((r) => r.motivo, rotulo("motivo", "dsMotivo")),
     clientes, serie: serieDiaria(data, mes),
-    vinculo: temExp ? { estado: "ok", kgAud, kgSemAud, kgSemOe } : { estado: "sem-base", motivo: "Precisa de Expedido Mês e Check List Auditoria" },
+    vinculo: temExp ? { estado: "ok", kgAud, kgSemAud, kgSemOe } : { estado: "sem-base", motivo: "Expedido Mês e Check List Auditoria precisam cobrir a competência" },
   };
 }
 
@@ -200,6 +208,7 @@ export function aderencia(data, mes, hoje = null) {
   if (!cobre(data, "teste", mes)) return { estado: "sem-base", motivo: "Check List Teste de Aderência não cobre a competência" };
   const I = indices(data), testes = noMes(data.teste, mes);
   const temRetorno = (data.devdet || []).length > 0;
+  const minRetorno = temRetorno ? data.devdet.reduce((m, r) => (r.ref < m ? r.ref : m), "9999") : null;
   const base = hoje ?? (temRetorno ? data.devdet.reduce((m, r) => (r.ref > m ? r.ref : m), "0000") : null); // fim dos dados de retorno, não o relógio: resultado reproduzível
   const res = testes.map((t) => {
     const placa = t.placa ?? I.placaPorOe.get(t.oe) ?? null, viagem = I.viagemPorOe.get(t.oe) ?? null;
@@ -207,17 +216,18 @@ export function aderencia(data, mes, hoje = null) {
     const itens = new Set(t.itens.map((i) => i.item).filter(Boolean));
     if (viagem && (I.devdetPorViagem.get(viagem) || []).some((d) => d.ref >= t.ref)) return { ...t, placa, resultado: "retornou", via: "viagem" };
     if (placa && (I.devdetPorPlaca.get(placa) || []).some((d) => itens.has(d.item) && d.ref >= t.ref && dias(t.ref, d.ref) <= JANELA_ADERENCIA_DIAS)) return { ...t, placa, resultado: "retornou", via: "placa+item" };
+    if (t.ref < minRetorno) return { ...t, placa, resultado: null }; // a base de retorno começa depois do teste: não dá para afirmar
     return { ...t, placa, resultado: dias(t.ref, base) < JANELA_ADERENCIA_DIAS ? "aguardando" : "nao-retornou" };
   });
   const n = (r) => res.filter((x) => x.resultado === r).length;
   const retornou = n("retornou"), nao = n("nao-retornou"), aguardando = n("aguardando");
   const porPlaca = new Map();
-  for (const t of res) { if (!t.placa) continue; const o = porPlaca.get(t.placa) || { retornou: 0, nao: 0, aguardando: 0, total: 0 }; o.total++; if (t.resultado === "retornou") o.retornou++; else if (t.resultado === "nao-retornou") o.nao++; else o.aguardando++; porPlaca.set(t.placa, o); }
+  for (const t of res) { if (!t.placa) continue; const o = porPlaca.get(t.placa) || { retornou: 0, nao: 0, aguardando: 0, total: 0 }; o.total++; if (t.resultado === "retornou") o.retornou++; else if (t.resultado === "nao-retornou") o.nao++; else if (t.resultado === "aguardando") o.aguardando++; porPlaca.set(t.placa, o); }
   const placas = [...porPlaca.entries()].map(([nome, o]) => ({ nome, ...o })).sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome, "pt-BR")).slice(0, 10);
   const oesRepetidas = (() => { const c = new Map(); for (const t of testes) if (t.oe) c.set(t.oe, (c.get(t.oe) || 0) + 1); return [...c.values()].filter((v) => v > 1).length; })();
   const resolvidos = retornou + nao;
   return {
-    estado: "ok", testes: distintos(testes, "id"), itens: testes.reduce((a, t) => a + t.itens.length, 0), retornou, naoRetornou: nao, aguardando, oesRepetidas,
+    estado: "ok", testes: distintos(testes, "id"), itens: testes.reduce((a, t) => a + t.itens.length, 0), retornou, naoRetornou: nao, aguardando, semResultado: res.filter((x) => x.resultado == null).length, oesRepetidas,
     retornoEstado: temRetorno ? "ok" : "sem-base", pctRetornou: resolvidos ? retornou / resolvidos : null, pctNao: resolvidos ? nao / resolvidos : null, resolvidos,
     placas, transportadores: { estado: "sem-base", motivo: "Base Transportadores não está entre as fontes" }, linhas: res,
   };
@@ -230,10 +240,10 @@ export function prefrio(data, mes, limite = LIMITE_PREFRIO_C) {
   const status = new Map(), placas = new Map();
   for (const r of rows) status.set(r.status ?? "Sem status", (status.get(r.status ?? "Sem status") || 0) + 1);
   for (const r of rows) if (r.placa) { const o = placas.get(r.placa) || { n: 0, s: 0, nt: 0 }; o.n++; if (r.temp != null) { o.s += r.temp; o.nt++; } placas.set(r.placa, o); }
-  const exp = cobre(data, "exp", mes) ? distintos(noMes(data.exp, mes), "oe") : null;
+  const expRows = cobre(data, "exp", mes) ? noMes(data.exp, mes) : null, oesExp = expRows ? new Set(expRows.map((r) => r.oe)) : null, exp = oesExp ? oesExp.size : null;
   return {
     estado: "ok", medicoes: rows.length, oes: distintos(rows, "oe"), semTemp: rows.length - comTemp.length, media: comTemp.length ? soma(comTemp, "temp") / comTemp.length : null,
-    fora: fora.length, dentro: comTemp.length - fora.length, limite, cobertura: exp ? razao(distintos(rows, "oe"), exp, "Sem OEs expedidas") : semBase("Expedido Mês não cobre a competência"),
+    fora: fora.length, dentro: comTemp.length - fora.length, limite, cobertura: exp != null ? razao(new Set(rows.map((r) => r.oe).filter((o) => o != null && oesExp.has(o))).size, exp, "Sem OEs expedidas") : semBase("Expedido Mês não cobre a competência"),
     status: [...status.entries()].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR")),
     placas: [...placas.entries()].map(([nome, o]) => ({ nome, n: o.n, media: o.nt ? o.s / o.nt : null })).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR")).slice(0, 10),
   };
@@ -260,7 +270,7 @@ export function amostragem(data, mes) {
 export function registros(data, fonte, mes) {
   let rows = noMes(data[fonte], mes);
   if (fonte === "aud") rows = rows.filter((r) => ehExpedicao(r.processo));
-  if (fonte === "erro") rows = rows.filter((r) => ehSobra(r.tipo));
+  if (fonte === "erro") rows = sobrasDe(rows);
   if (fonte === "erro-todas") rows = noMes(data.erro, mes);
   return rows;
 }
