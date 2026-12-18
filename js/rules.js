@@ -379,16 +379,18 @@ export function resumoGeral(data, mes, meta = META_ACURACIDADE) {
 }
 
 // ---------- Erros por agente pela devolução (operational.agent_errors do legado) ----------
+export const JANELA_DEV_DIAS = 2; // fora de TSP a devolução volta em até 2 dias da pesagem de expedição; depois disso não é desta OE
 const MAX_CAIXAS = 1000; // linha com mais de 1.000 caixas de divergência fica fora (legado: absurd)
 /**
  * Ligação pela pesagem: depois de uma pesagem de EXPEDIÇÃO (com OE), o lançamento seguinte da placa; se for DEVOLUÇÃO com carga,
  * essa carga de devolução pertence à OE. A devolução física (0403035W) dá o saldo de caixas por item (recebido − nota; só FALTA/SOBRA).
+ * Placas TSP saem da sequência; nas demais só vale devolução pesada em até JANELA_DEV_DIAS da expedição (depois, a carga não voltou e a OE auditada não tem erro).
  * Erro = 1 por item com saldo ≥ 1 caixa, atribuído ao agente que auditou a OE antes da devolução; mais de um agente → pendente.
  */
 export function errosPorAgente(data, mes, placasTsp = new Set()) {
   if (!cobre(data, "devfis", mes) || !cobre(data, "balanca", mes)) return { estado: "sem-base", motivo: "Precisa de WYMS Devolução física (0403035W) e Pesagem (0501107W) cobrindo a competência" };
   const porPlaca = new Map();
-  for (const r of data.balanca || []) if (r.placa) (porPlaca.get(r.placa) || porPlaca.set(r.placa, []).get(r.placa)).push(r);
+  for (const r of data.balanca || []) if (r.placa && !placasTsp.has(r.placa)) (porPlaca.get(r.placa) || porPlaca.set(r.placa, []).get(r.placa)).push(r);
   const cargaOe = new Map();
   for (const l of porPlaca.values()) {
     l.sort((a, b) => (a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0));
@@ -397,7 +399,7 @@ export function errosPorAgente(data, mes, placasTsp = new Set()) {
       for (let j = i + 1; j < l.length; j++) {
         const n = l[j];
         if (n.op?.startsWith("EXP") && (n.oe === r.oe || (n.carga && n.carga === r.carga))) continue; // repesagem da mesma OE
-        if (n.op?.startsWith("DEV") && n.carga && !cargaOe.has(n.carga)) cargaOe.set(n.carga, r.oe);
+        if (n.op?.startsWith("DEV") && n.carga && !cargaOe.has(n.carga) && (Date.parse(n.dt.replace(" ", "T")) - Date.parse(r.dt.replace(" ", "T"))) / 864e5 <= JANELA_DEV_DIAS) cargaOe.set(n.carga, r.oe);
         break;
       }
     });
@@ -423,9 +425,9 @@ export function errosPorAgente(data, mes, placasTsp = new Set()) {
     const itensErro = [...m.values()].filter((o) => Math.abs(o.s) >= 1);
     if (!itensErro.length) continue;
     cargas.add(carga);
+    if (itensErro.some((o) => placasTsp.has(o.placa))) { tsp += itensErro.length; continue; }
     const oe = cargaOe.get(carga);
     if (!oe) { semOe += itensErro.length; continue; }
-    if (itensErro.some((o) => placasTsp.has(o.placa))) { tsp += itensErro.length; continue; }
     for (const o of itensErro) {
       const ag = new Set((auds.get(oe) || []).filter((a) => a.ref <= o.ref).map((a) => a.agente));
       if (!ag.size) semAud++;
@@ -434,5 +436,7 @@ export function errosPorAgente(data, mes, placasTsp = new Set()) {
     }
   }
   const lista = [...por.entries()].map(([nome, v]) => ({ nome, v })).sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome, "pt-BR"));
-  return { estado: "ok", total: itens, agentes: lista, pendentes, semOe, semAuditoria: semAud, tsp, cargasComErro: cargas.size, cargasLigadas: [...cargas].filter((c) => cargaOe.has(c)).length };
+  const devCargas = new Set((data.devfis || []).map((r) => r.carga)), voltou = new Set();
+  for (const [c, oe] of cargaOe) if (devCargas.has(c) && (auds.get(oe) || []).some((a) => a.ref.startsWith(mes))) voltou.add(oe);
+  return { estado: "ok", auditadasQueVoltaram: voltou.size, total: itens, agentes: lista, pendentes, semOe, semAuditoria: semAud, tsp, cargasComErro: cargas.size, cargasLigadas: [...cargas].filter((c) => cargaOe.has(c)).length };
 }

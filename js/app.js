@@ -35,6 +35,8 @@ let timer;
 function aviso(txt) { const s = $("status"); s.textContent = txt; s.classList.add("on"); clearTimeout(timer); timer = setTimeout(() => s.classList.remove("on"), 4500); }
 
 // ---------- carga ----------
+const PLACAS_CHAVE = "painel-cdmi-placas-tsp"; // só placas de caminhão, guardadas neste navegador
+const placasTsp = () => { try { return new Set((localStorage.getItem(PLACAS_CHAVE) || "").split(/[\s,;]+/).filter(Boolean)); } catch { return new Set(); } };
 async function recarregar() {
   const bruto = await carregar();
   estado.data = {}; estado.arquivos = {};
@@ -92,7 +94,7 @@ const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { cha
 const require_serie = () => auditorias(estado.data, estado.mes).serie;
 
 function pgAuditorias() {
-  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), EA = errosPorAgente(estado.data, estado.mes), { mes } = estado, gok = G.estado === "ok";
+  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), EA = errosPorAgente(estado.data, estado.mes, placasTsp()), { mes } = estado, gok = G.estado === "ok";
   const cartoes = [
     kpi({ titulo: "OEs expedidas", valor: ok(k.expedidas) ? fmtInt(k.expedidas.valor) : null, detalhe: ok(k.expedidas) ? "OEs distintas, data de faturamento ajustada" : motivo(k.expedidas), ver: "exp" }),
     kpi({ titulo: "Cargas auditadas", valor: gok ? fmtInt(G.cargasAuditadas) : null, detalhe: gok ? `${fmtInt(G.auditorias)} auditorias · HashData e WYMS` : motivo(G), ver: "aud" }),
@@ -113,7 +115,7 @@ function pgAuditorias() {
       painel("Top 5 separadores", "Auditorias × erros localizados (sobras) · mesma ordem", pares(A.separadores)) +
       painel("Top 5 placas auditadas × peso devolvido", "Dois painéis na mesma ordem; cada um na sua unidade", placas) +
       painel("Auditorias por agente × erros", "Contagens por agente de prevenção", pares(A.agentes)) +
-      painel("Erros confirmados pela devolução", EA.estado === "ok" ? `Unidade: itens com saldo ≥ 1 caixa · ${fmtInt(EA.cargasLigadas)} de ${fmtInt(EA.cargasComErro)} cargas devolvidas com divergência ligadas à OE pela pesagem · ${fmtInt(EA.semAuditoria)} itens de OEs sem auditoria${EA.pendentes ? ` · ${fmtInt(EA.pendentes)} pendentes (mais de um agente)` : ""}` : "Devolução física e pesagem WYMS", EA.estado === "ok" ? (EA.agentes.length ? hbar({ linhas: EA.agentes.slice(0, 5).map((a) => ({ rot: a.nome, segs: [{ v: a.v, cor: COR.err }] })) }) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) +
+      painel("Erros confirmados pela devolução", EA.estado === "ok" ? `Unidade: itens com saldo ≥ 1 caixa · ${fmtInt(EA.cargasLigadas)} de ${fmtInt(EA.cargasComErro)} cargas devolvidas com divergência ligadas à OE pela pesagem · ${fmtInt(EA.semAuditoria)} itens de OEs sem auditoria${EA.pendentes ? ` · ${fmtInt(EA.pendentes)} pendentes (mais de um agente)` : ""} · ${fmtInt(EA.auditadasQueVoltaram)} OEs auditadas voltaram em até 2 dias (fora TSP)` : "Devolução física e pesagem WYMS", EA.estado === "ok" ? (EA.agentes.length ? hbar({ linhas: EA.agentes.slice(0, 5).map((a) => ({ rot: a.nome, segs: [{ v: a.v, cor: COR.err }] })) }) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) + (EA.estado === "ok" ? `<details class="nota"><summary>Placas TSP (${fmtInt(placasTsp().size)}) ignoradas</summary><textarea id="placas-tsp" rows="3" aria-label="Placas TSP, separadas por espaço ou vírgula">${[...placasTsp()].join(" ")}</textarea></details>` : "") +
       painel("Top 5 OEs com mais divergências (sobra)", "Unidade: divergências (ID + bloco)", hbar({ linhas: A.topOes.map((o) => ({ rot: "OE " + o.nome, segs: [{ v: o.v, cor: COR.err }] })) })));
 }
 
@@ -281,7 +283,7 @@ document.addEventListener("click", async (e) => {
   else if (i) ir(i.dataset.ir);
   else if (e.target.id === "btn-limpar" && confirm("Apagar todos os dados guardados neste navegador? As planilhas originais não são afetadas.")) { await limparTudo(); estado.ultimo = []; estado.demo = false; await recarregar(); aviso("Dados apagados."); }
 });
-document.addEventListener("change", (e) => { if (e.target.id === "limite") { const n = Number(String(e.target.value).replace(",", ".")); estado.limite = Number.isFinite(n) ? n : LIMITE_PREFRIO_C; render(); $("limite")?.focus(); } });
+document.addEventListener("change", (e) => { if (e.target.id === "placas-tsp") { try { localStorage.setItem(PLACAS_CHAVE, [...new Set(e.target.value.toUpperCase().split(/[\s,;]+/).filter(Boolean))].join(" ")); } catch {} render(); return; } if (e.target.id === "limite") { const n = Number(String(e.target.value).replace(",", ".")); estado.limite = Number.isFinite(n) ? n : LIMITE_PREFRIO_C; render(); $("limite")?.focus(); } });
 for (const ev of ["dragover", "dragleave", "drop"]) document.addEventListener(ev, (e) => {
   e.preventDefault();
   $("vazio").classList.toggle("arrastando", ev === "dragover");

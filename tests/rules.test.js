@@ -228,3 +228,20 @@ test("errosPorAgente: devolução ligada à OE pela pesagem e ao agente que audi
   const e = errosPorAgente(d, "2026-12");
   assert.equal(e.total, 1); assert.deepEqual(e.agentes, [{ nome: "AGENTE 1", v: 1 }]); assert.equal(e.cargasLigadas, 1);
 });
+
+test("errosPorAgente: devolução depois de 2 dias não liga; placa TSP é ignorada", async () => {
+  const { errosPorAgente } = await import("../js/rules.js");
+  const mk = (dtDev) => ({
+    balanca: [
+      { placa: "AAA1A11", op: "EXPEDIÇÃO", oe: "1", carga: null, dt: "2026-12-02 08:00:00", ref: "2026-12-02" },
+      { placa: "AAA1A11", op: "DEVOLUÇÃO", oe: null, carga: "C9", dt: dtDev, ref: dtDev.slice(0, 10) },
+    ],
+    devfis: [{ carga: "C9", item: "9", nf: "5", qtdNf: 10, qtdRec: 8, tipo: "FALTA", dt: dtDev, ref: dtDev.slice(0, 10), placa: "AAA1A11" }],
+    waud: [{ id: "1", oe: "1", agente: "AGENTE 1", ref: "2026-12-02" }],
+  });
+  assert.equal(errosPorAgente(mk("2026-12-05 08:00:00"), "2026-12").total, 0); // 3 dias: não é desta OE
+  assert.equal(errosPorAgente(mk("2026-12-05 08:00:00"), "2026-12").semOe, 1);
+  assert.equal(errosPorAgente(mk("2026-12-03 08:00:00"), "2026-12").auditadasQueVoltaram, 1);
+  const t = errosPorAgente(mk("2026-12-03 08:00:00"), "2026-12", new Set(["AAA1A11"]));
+  assert.equal(t.total, 0); assert.equal(t.tsp, 1);
+});
