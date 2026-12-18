@@ -8,6 +8,7 @@
 export function mesclar(atual, novo) {
   const { rows = [], arquivos = [] } = atual || {};
   if (arquivos.some((a) => a.hash === novo.hash)) return { rows, arquivos, duplicado: true };
+  if (novo.dim) { const { registros: todos, ...i } = novo; return { rows: todos, arquivos: [i], duplicado: false }; } // cadastro: a carga nova substitui a anterior
   const manter = novo.min && novo.max ? rows.filter((r) => r.ref < novo.min || r.ref > novo.max) : rows;
   const { registros, ...info } = novo;
   return { rows: manter.concat(registros), arquivos: arquivos.concat([info]), duplicado: false };

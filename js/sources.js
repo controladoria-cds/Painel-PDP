@@ -1,14 +1,22 @@
 // Fontes: detecção por cabeçalho e conversão linha -> fato. Só colunas listadas em `map` são guardadas:
-// CPF, contatos e qualquer outro campo pessoal nunca saem da planilha.
+// CPF, contatos, motorista e qualquer outro campo pessoal nunca saem da planilha.
 import { norm, S, UP, COD, NUM, INT, DT, PLACA, dataAjustada } from "./norm.js";
 
-export const NBLOCOS = 12; // o checklist de erros tem 10 blocos hoje; tolera até 12
+export const NBLOCOS = 12; // os checklists têm até 10 blocos hoje; tolera até 12
 const HEADER_SCAN = 8; // linhas examinadas à procura do cabeçalho (os relatórios têm cabeçalho na linha 2)
+
+/** Chave de coluna: texto normalizado; cabeçalho que é data (competência do Custo Item) vira AAAAMMDD. */
+export function chaveCab(c) {
+  if (typeof c === "number" && c > 20000 && c < 80000) return (DT(c) || "").slice(0, 10).replace(/-/g, "");
+  if (typeof c === "string") { const m = /^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(c); if (m) return `${m[3]}${m[2].padStart(2, "0")}${m[1].padStart(2, "0")}`; }
+  return norm(c);
+}
 
 const cab = (d) => {
   const id = COD(d.ID), dt = DT(d.DATACOLETA);
   return id && dt ? { id, dt, ref: dt.slice(0, 10) } : null;
 };
+const COMP = /^(\d{4})(\d{2})\d{2}(?:\d{6})?$/;
 
 export const SPECS = [
   { // checklist de erros: tem 'PESO AUDITADO' e blocos de divergência; vem antes da auditoria
@@ -23,6 +31,38 @@ export const SPECS = [
       for (let p = 1; p <= NBLOCOS; p++) {
         const tipo = S(d["TIPODIVERGENCIA" + p]), item = COD(d["CODIGOPRODUTO" + p]);
         if (tipo || item) out.push({ ...base, bloco: p, tipo, item, qtd: NUM(d["QUANTIDADEPRODUTO" + p]), quem: S(d["QUEMERROU" + p]) });
+      }
+      return out.length ? out : null;
+    },
+  },
+  {
+    id: "teste", nome: "Check List Teste de Aderência", grao: "aplicação do teste (itens dentro)",
+    req: ["ID", "DATADAAPLICACAODOTESTE", "AGENTE", "QUANTIDADEDEPRODUTOS"],
+    map(d) {
+      const id = COD(d.ID), dt = DT(d.DATADAAPLICACAODOTESTE);
+      if (!id || !dt) return null;
+      const itens = [];
+      for (let p = 1; p <= NBLOCOS; p++) {
+        const item = COD(d["CODIGOPRODUTO" + p]), qtd = NUM(d["QUANTIDADEDOPRODUTO" + p]);
+        if (item || qtd != null) itens.push({ item, qtd });
+      }
+      return [{ id, dt, ref: dt.slice(0, 10), agente: UP(d.AGENTE), placa: PLACA(d.PLACA), oe: COD(d.INFORMEAOE), qtdProdutos: INT(d.QUANTIDADEDEPRODUTOS), itens }];
+    },
+  },
+  {
+    id: "amostra", nome: "Amostragem CDMI", grao: "caixa medida",
+    req: ["ID", "DATACOLETA", "CODIGODOPRODUTO", "PESOBALANCACAIXA1"],
+    map(d) {
+      const id = COD(d.ID), dt = DT(d.DATACOLETA) || DT(d.DATADAAMOSTRA);
+      if (!id || !dt) return null;
+      const out = [];
+      for (let p = 1; p <= 10; p++) {
+        const pb = NUM(d["PESOBALANCACAIXA" + p]), pe = NUM(d["PESOETIQUETACAIXA" + p]);
+        const un = [];
+        for (let k = 1; k <= 10; k++) { const v = NUM(d[`CAIXA${p}PESODAUNIDADE${k}`]); if (v != null) un.push(v); }
+        if (pb == null && pe == null && !un.length) continue;
+        out.push({ id, caixa: p, dt, ref: dt.slice(0, 10), agente: UP(d.AGENTE), item: COD(d.CODIGODOPRODUTO), sif: COD(d.SIF), qCaixas: INT(d.QUANTIDADEDECAIXAS),
+          pesoBal: pb, pesoEtq: pe, nUn: un.length, somaUn: un.length ? un.reduce((a, b) => a + b, 0) : null });
       }
       return out.length ? out : null;
     },
@@ -66,14 +106,56 @@ export const SPECS = [
         motivo: COD(d.CDMOTIVO), dsMotivo: S(d.DSMOTIVODEVOLUCAO), item: COD(d.CDITEM), nmItem: S(d.NMITEM), peso: NUM(d.QTPESO) }];
     },
   },
+  {
+    id: "devdet", nome: "Entrada de devolução (LEMG0148)", grao: "nota/item recebido",
+    req: ["DTATUALIZACAO", "CDNOTAFISCALACB", "KGDIVERGENTESABS"],
+    map(d) {
+      const dt = DT(d.DTATUALIZACAO);
+      if (!dt) return null;
+      return [{ filial: COD(d.CDFILIAL), nf: COD(d.CDNOTAFISCAL), nfAcb: COD(d.CDNOTAFISCALACB), viagem: COD(d.CDVIAGEMTRANSPORTE), placa: PLACA(d.CDPLACARCB),
+        item: COD(d.CDITEM), status: S(d.STATUS), tipoDiv: S(d.TIPODIVERGENCIA), pesoNota: NUM(d.QTPESONOTA), pesoRec: NUM(d.QTPESORECEBIDO), kgDiv: NUM(d.KGDIVERGENTES), dt, ref: dt.slice(0, 10) }];
+    },
+  },
+  { // cadastros: a carga nova substitui a anterior inteira (sem período)
+    id: "item", nome: "Base Itens", grao: "item", dim: true,
+    req: ["ITEM", "DESCRICAOITEM", "TPPESO", "KGMED"],
+    map(d) {
+      const item = COD(d.ITEM);
+      return item ? [{ item, descricao: S(d.DESCRICAOITEM), classe: S(d.CLASSE), tpPeso: S(d.TPPESO), kgMed: NUM(d.KGMED) }] : null;
+    },
+  },
+  {
+    id: "custo", nome: "Custo Item", grao: "item × competência", dim: true,
+    req: ["EMP", "FILIAL", "CDITEM", "NMITEM"],
+    map(d) {
+      const filial = COD(d.FILIAL), item = COD(d.CDITEM);
+      if (!filial || !item) return null;
+      const out = [];
+      for (const [k, v] of Object.entries(d)) {
+        const m = COMP.exec(k), custo = m ? NUM(v) : null;
+        if (custo != null) out.push({ filial, item, nome: S(d.NMITEM), mes: `${m[1]}-${m[2]}`, custo });
+      }
+      return out.length ? out : null;
+    },
+  },
+  {
+    id: "frete", nome: "Frete viagem Placa OE", grao: "OE", dim: true,
+    req: ["NRORDEMEMBARQUETRC", "CDVIAGEMTRANSPORTE", "CDPLACADIANTEIRA", "CDMOTORISTA"],
+    map(d) {
+      const oe = COD(d.NRORDEMEMBARQUETRC);
+      return oe ? [{ oe, viagem: COD(d.CDVIAGEMTRANSPORTE), filial: COD(d.CDFILIAL), placa: PLACA(d.CDPLACAVEICULO), placaDiant: PLACA(d.CDPLACADIANTEIRA) }] : null;
+    },
+  },
 ];
 
 export const spec = (id) => SPECS.find((s) => s.id === id);
+export const PERIODICAS = SPECS.filter((s) => !s.dim).map((s) => s.id);
+export const DIMENSOES = SPECS.filter((s) => s.dim).map((s) => s.id);
 
 /** Acha a primeira linha (até HEADER_SCAN) cujos cabeçalhos normalizados contêm todos os `req` de alguma fonte. */
 export function detectar(matrix) {
   for (let h = 0; h < Math.min(HEADER_SCAN, matrix.length); h++) {
-    const keys = new Set((matrix[h] || []).map(norm));
+    const keys = new Set((matrix[h] || []).map(chaveCab));
     const s = SPECS.find((sp) => sp.req.every((k) => keys.has(k)));
     if (s) return { spec: s, header: h };
   }
@@ -88,7 +170,7 @@ export function lerAba(matrix) {
   if (!det) return null;
   const { spec: sp, header } = det;
   const cols = [];
-  (matrix[header] || []).forEach((c, i) => { const k = norm(c); if (k && !cols.some((x) => x[0] === k)) cols.push([k, i]); }); // duplicado: vale a 1ª posição
+  (matrix[header] || []).forEach((c, i) => { const k = chaveCab(c); if (k && !cols.some((x) => x[0] === k)) cols.push([k, i]); }); // duplicado: vale a 1ª posição
   const registros = [], rejeicoes = [];
   let lidas = 0, rejeitadas = 0;
   for (let r = header + 1; r < matrix.length; r++) {
@@ -98,9 +180,9 @@ export function lerAba(matrix) {
     const d = {};
     for (const [k, i] of cols) d[k] = row[i];
     const out = sp.map(d);
-    if (!out) { rejeitadas++; if (rejeicoes.length < 5) rejeicoes.push({ linha: r + 1, motivo: "sem data/ID válidos" }); continue; }
+    if (!out) { rejeitadas++; if (rejeicoes.length < 5) rejeicoes.push({ linha: r + 1, motivo: "dado obrigatório ausente ou inválido" }); continue; }
     for (const o of out) { o._l = r + 1; registros.push(o); }
   }
-  const refs = registros.map((x) => x.ref).sort();
-  return { fonte: sp.id, nome: sp.nome, header: header + 1, lidas, aceitas: lidas - rejeitadas, rejeitadas, rejeicoes, registros, min: refs[0] ?? null, max: refs.at(-1) ?? null };
+  const refs = sp.dim ? [] : registros.map((x) => x.ref).sort();
+  return { fonte: sp.id, nome: sp.nome, dim: !!sp.dim, header: header + 1, lidas, aceitas: lidas - rejeitadas, rejeitadas, rejeicoes, registros, min: refs[0] ?? null, max: refs.at(-1) ?? null };
 }

@@ -25,7 +25,7 @@ export async function importar(files, XLSX, aoProgredir = () => {}) {
         const r = lerAba(matriz);
         if (!r) continue;
         reconhecida = true;
-        const m = mesclar(dados[r.fonte], { hash: `${hash}:${aba}`, arquivo: f.name, aba, em: new Date().toISOString(), header: r.header,
+        const m = mesclar(dados[r.fonte], { hash: `${hash}:${aba}`, arquivo: f.name, aba, em: new Date().toISOString(), header: r.header, dim: r.dim,
           lidas: r.lidas, aceitas: r.aceitas, rejeitadas: r.rejeitadas, rejeicoes: r.rejeicoes, min: r.min, max: r.max, registros: r.registros });
         if (m.duplicado) { relatorio.push({ arquivo: f.name, aba, fonte: r.fonte, nome: r.nome, status: "repetido", lidas: r.lidas }); continue; }
         await gravar(r.fonte, { rows: m.rows, arquivos: m.arquivos });
