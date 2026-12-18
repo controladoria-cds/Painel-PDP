@@ -1,4 +1,4 @@
-import { resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
+import { errosPorAgente, resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
 import { colunas, barra, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
 import { spec } from "./sources.js";
 import { importar } from "./importer.js";
@@ -92,7 +92,7 @@ const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { cha
 const require_serie = () => auditorias(estado.data, estado.mes).serie;
 
 function pgAuditorias() {
-  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), { mes } = estado, gok = G.estado === "ok";
+  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), EA = errosPorAgente(estado.data, estado.mes), { mes } = estado, gok = G.estado === "ok";
   const cartoes = [
     kpi({ titulo: "OEs expedidas", valor: ok(k.expedidas) ? fmtInt(k.expedidas.valor) : null, detalhe: ok(k.expedidas) ? "OEs distintas, data de faturamento ajustada" : motivo(k.expedidas), ver: "exp" }),
     kpi({ titulo: "Cargas auditadas", valor: gok ? fmtInt(G.cargasAuditadas) : null, detalhe: gok ? `${fmtInt(G.auditorias)} auditorias · HashData e WYMS` : motivo(G), ver: "aud" }),
@@ -113,6 +113,7 @@ function pgAuditorias() {
       painel("Top 5 separadores", "Auditorias × erros localizados (sobras) · mesma ordem", pares(A.separadores)) +
       painel("Top 5 placas auditadas × peso devolvido", "Dois painéis na mesma ordem; cada um na sua unidade", placas) +
       painel("Auditorias por agente × erros", "Contagens por agente de prevenção", pares(A.agentes)) +
+      painel("Erros confirmados pela devolução", EA.estado === "ok" ? `Unidade: itens com saldo ≥ 1 caixa · ${fmtInt(EA.cargasLigadas)} de ${fmtInt(EA.cargasComErro)} cargas devolvidas com divergência ligadas à OE pela pesagem · ${fmtInt(EA.semAuditoria)} itens de OEs sem auditoria${EA.pendentes ? ` · ${fmtInt(EA.pendentes)} pendentes (mais de um agente)` : ""}` : "Devolução física e pesagem WYMS", EA.estado === "ok" ? (EA.agentes.length ? hbar({ linhas: EA.agentes.slice(0, 5).map((a) => ({ rot: a.nome, segs: [{ v: a.v, cor: COR.err }] })) }) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) +
       painel("Top 5 OEs com mais divergências (sobra)", "Unidade: divergências (ID + bloco)", hbar({ linhas: A.topOes.map((o) => ({ rot: "OE " + o.nome, segs: [{ v: o.v, cor: COR.err }] })) })));
 }
 

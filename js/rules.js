@@ -357,3 +357,62 @@ export function resumoGeral(data, mes, meta = META_ACURACIDADE) {
     acuracidade: base.length ? { valor: Math.max(0, 1 - erros / base.length), erros, den: base.length, meta, excede: erros > base.length } : null,
   };
 }
+
+// ---------- Erros por agente pela devolução (operational.agent_errors do legado) ----------
+const MAX_CAIXAS = 1000; // linha com mais de 1.000 caixas de divergência fica fora (legado: absurd)
+/**
+ * Ligação pela pesagem: depois de uma pesagem de EXPEDIÇÃO (com OE), o lançamento seguinte da placa; se for DEVOLUÇÃO com carga,
+ * essa carga de devolução pertence à OE. A devolução física (0403035W) dá o saldo de caixas por item (recebido − nota; só FALTA/SOBRA).
+ * Erro = 1 por item com saldo ≥ 1 caixa, atribuído ao agente que auditou a OE antes da devolução; mais de um agente → pendente.
+ */
+export function errosPorAgente(data, mes, placasTsp = new Set()) {
+  if (!cobre(data, "devfis", mes) || !cobre(data, "balanca", mes)) return { estado: "sem-base", motivo: "Precisa de WYMS Devolução física (0403035W) e Pesagem (0501107W) cobrindo a competência" };
+  const porPlaca = new Map();
+  for (const r of data.balanca || []) if (r.placa) (porPlaca.get(r.placa) || porPlaca.set(r.placa, []).get(r.placa)).push(r);
+  const cargaOe = new Map();
+  for (const l of porPlaca.values()) {
+    l.sort((a, b) => (a.dt < b.dt ? -1 : a.dt > b.dt ? 1 : 0));
+    l.forEach((r, i) => {
+      if (!r.op?.startsWith("EXP") || !r.oe) return;
+      for (let j = i + 1; j < l.length; j++) {
+        const n = l[j];
+        if (n.op?.startsWith("EXP") && (n.oe === r.oe || (n.carga && n.carga === r.carga))) continue; // repesagem da mesma OE
+        if (n.op?.startsWith("DEV") && n.carga && !cargaOe.has(n.carga)) cargaOe.set(n.carga, r.oe);
+        break;
+      }
+    });
+  }
+  const auds = new Map(); // OE → auditorias (agente + data) dos dois sistemas
+  const add = (r) => { if (r.oe && r.agente) (auds.get(r.oe) || auds.set(r.oe, []).get(r.oe)).push({ agente: r.agente, ref: r.ref }); };
+  for (const r of data.aud || []) if (ehExpedicao(r.processo)) add(r);
+  for (const r of data.waud || []) add(r);
+  const vistos = new Set(), saldo = new Map(); // carga → item → { saldo, ref, placa }
+  for (const r of noMes(data.devfis, mes)) {
+    if (!r.carga || !r.item || !/^(FALTA|SOBRA)$/.test(r.tipo ?? "")) continue;
+    const chave = [r.carga, r.item, r.nf, r.qtdNf, r.qtdRec, r.tipo, r.dt].join("|");
+    if (vistos.has(chave)) continue; // linha idêntica repetida não soma
+    vistos.add(chave);
+    const d = r.qtdRec != null && r.qtdNf != null ? r.qtdRec - r.qtdNf : r.difCx;
+    if (d == null || Math.abs(d) > MAX_CAIXAS) continue;
+    const m = saldo.get(r.carga) || saldo.set(r.carga, new Map()).get(r.carga), o = m.get(r.item) || { s: 0, ref: r.ref, placa: r.placa };
+    o.s += d; m.set(r.item, o);
+  }
+  const por = new Map(); let itens = 0, pendentes = 0, semOe = 0, semAud = 0, tsp = 0;
+  const cargas = new Set();
+  for (const [carga, m] of saldo) {
+    const itensErro = [...m.values()].filter((o) => Math.abs(o.s) >= 1);
+    if (!itensErro.length) continue;
+    cargas.add(carga);
+    const oe = cargaOe.get(carga);
+    if (!oe) { semOe += itensErro.length; continue; }
+    if (itensErro.some((o) => placasTsp.has(o.placa))) { tsp += itensErro.length; continue; }
+    for (const o of itensErro) {
+      const ag = new Set((auds.get(oe) || []).filter((a) => a.ref <= o.ref).map((a) => a.agente));
+      if (!ag.size) semAud++;
+      else if (ag.size > 1) pendentes++;
+      else { const n = [...ag][0]; por.set(n, (por.get(n) ?? 0) + 1); itens++; }
+    }
+  }
+  const lista = [...por.entries()].map(([nome, v]) => ({ nome, v })).sort((a, b) => b.v - a.v || a.nome.localeCompare(b.nome, "pt-BR"));
+  return { estado: "ok", total: itens, agentes: lista, pendentes, semOe, semAuditoria: semAud, tsp, cargasComErro: cargas.size, cargasLigadas: [...cargas].filter((c) => cargaOe.has(c)).length };
+}

@@ -31,3 +31,4 @@ for (const mes of R.meses(data).reverse()) {
   console.log(mes, String(v(k.expedidas)).padStart(9), String(v(k.auditadas)).padStart(9), pct(k.cobertura).padStart(9), String(v(k.errosSobra)).padStart(6), pct(k.acuracidade).padStart(11), String(R.anomalias(data, mes).ocorrencias ?? "sem base").padStart(9), "|", g(mes));
 }
 console.log("Bases paradas em", R.meses(data)[0], JSON.stringify(R.basesParadas(data, R.meses(data)[0])));
+for (const mes of R.meses(data).reverse()) { const e = R.errosPorAgente(data, mes); if (e.estado === "ok") console.log("erros por agente", mes, `total=${e.total} agentes=${e.agentes.length} pend=${e.pendentes} semOe=${e.semOe} semAud=${e.semAuditoria} cargasErro=${e.cargasComErro} ligadas=${e.cargasLigadas}`); }

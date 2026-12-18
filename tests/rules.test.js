@@ -209,3 +209,22 @@ test("resumoGeral: auditoria WYMS com divergência vira anomalia, kg, perda e ac
   assert.equal(g.semKg, 1); // item 9 sem kg médio
   assert.equal(g.pesoAnomalias, 78); assert.equal(g.perdaContida, 390); // 13 cx × 6 kg × R$ 5
 });
+
+test("errosPorAgente: devolução ligada à OE pela pesagem e ao agente que auditou", async () => {
+  const { errosPorAgente } = await import("../js/rules.js");
+  const d = {
+    balanca: [
+      { placa: "AAA1A11", op: "EXPEDIÇÃO", oe: "1", carga: null, dt: "2026-12-02 08:00:00", ref: "2026-12-02" },
+      { placa: "AAA1A11", op: "EXPEDIÇÃO", oe: "1", carga: null, dt: "2026-12-02 09:00:00", ref: "2026-12-02" }, // repesagem
+      { placa: "AAA1A11", op: "DEVOLUÇÃO", oe: null, carga: "C9", dt: "2026-12-04 08:00:00", ref: "2026-12-04" },
+    ],
+    devfis: [
+      { carga: "C9", item: "9", nf: "5", qtdNf: 10, qtdRec: 8, tipo: "FALTA", dt: "2026-12-04 10:00:00", ref: "2026-12-04", placa: "AAA1A11" },
+      { carga: "C9", item: "9", nf: "5", qtdNf: 10, qtdRec: 8, tipo: "FALTA", dt: "2026-12-04 10:00:00", ref: "2026-12-04", placa: "AAA1A11" }, // repetida: não soma
+      { carga: "C9", item: "7", nf: "5", qtdNf: 4, qtdRec: 4, tipo: "FALTA", dt: "2026-12-04 10:00:00", ref: "2026-12-04", placa: "AAA1A11" }, // saldo 0
+    ],
+    waud: [{ id: "1", oe: "1", agente: "AGENTE 1", ref: "2026-12-02" }],
+  };
+  const e = errosPorAgente(d, "2026-12");
+  assert.equal(e.total, 1); assert.deepEqual(e.agentes, [{ nome: "AGENTE 1", v: 1 }]); assert.equal(e.cargasLigadas, 1);
+});

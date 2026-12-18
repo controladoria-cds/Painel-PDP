@@ -40,7 +40,7 @@ Conceito herdado do painel legado (Automação CD Itajaí), reimplementado em `j
 
 - Desde jul/2026 as auditorias estão no WYMS; o Check List HashData quase não tem registro depois de julho.
 - CSV WYMS lido: 0406119W, 0406132W, 0406120W, 0403035W, 0501107W (até 60 MB cada). 0406107W (separador, 100+ MB) ainda não.
-- Devolução física (0403035W) e pesagem (0501107W) já são lidas, mas o vínculo OE → devolução → erro por agente ainda não está nas telas.
+- Erros por agente pela devolução (`errosPorAgente`): pesagem 0501107W liga a carga devolvida à OE (lançamento seguinte da placa após a expedição); devolução física 0403035W dá o saldo de caixas por item (só FALTA/SOBRA, ≥ 1 cx, linha idêntica não soma, > 1.000 cx fora); erro = 1 por item, do agente que auditou a OE antes da devolução. A reconciliar: sem número de referência do legado; TSP e carga completa manuais não existem aqui.
 - Abril/2026 do Excel antigo (erros 10, auditorias 152, peso 740 mil kg) não bate: o Excel usou outra versão das bases.
 
 ## Pendentes
