@@ -7,4 +7,4 @@
 - **Placas TSP:** lista editável no cartão de erros confirmados; guardada só neste navegador; essas placas ficam fora da conta.
 - **Dados:** ficam no navegador de quem usa. O site é público e não contém dado real.
 - **Princípios:** número com origem e unidade; `Sem base` quando falta fonte; gráfico com título curto; nada de enfeite.
-- **Anti-referências:** painel com roscas, neon, vidro, ícone colorido em KPI, filtro que não filtra.
+- **Anti-referências:** painel cheio de roscas (só a do % de retorno), neon, vidro, ícone colorido em KPI, filtro que não filtra.

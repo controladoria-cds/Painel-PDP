@@ -1,6 +1,6 @@
 import { errosPorAgente, resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
 import { colunas, medidor, rosca, placasTemp, dispersao, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
-import { spec, SPECS } from "./sources.js";
+import { spec, SPECS, chaveLogin } from "./sources.js";
 import { importar } from "./importer.js";
 import { carregar, limparTudo } from "./store.js";
 import { dadosDemo, MES_DEMO } from "./demo.js";
@@ -22,7 +22,7 @@ const PAGINAS = [
   { id: "aderencia", nome: "Testes de aderência", exige: ["teste"] },
   { id: "prefrio", nome: "Pré-frio e amostragem", qualquer: ["prefrio", "amostra"] },
   { grupo: "Dados" },
-  { id: "fontes", nome: "Fontes e conferência" },
+  { id: "fontes", nome: "Importação" },
 ];
 
 const mesRotulo = (m) => { const [y, mo] = m.split("-").map(Number); return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(Date.UTC(y, mo - 1, 1))); };
@@ -54,7 +54,7 @@ async function aoEscolher(files) {
   estado.ultimo = relatorio;
   await recarregar();
   const novos = relatorio.filter((r) => r.status === "importado").length;
-  aviso(novos ? `${novos} fonte(s) importada(s).` : "Nada novo foi importado. Veja o relatório em Fontes e conferência.");
+  aviso(novos ? `${novos} fonte(s) importada(s).` : "Nada novo foi importado. Veja o relatório em Importação.");
   if (!novos) ir("fontes");
 }
 
@@ -68,6 +68,12 @@ const grupo = (titulo, corpo, classe = "paineis") => `<section class="grupo"><h2
 const semBaseBloco = (x) => `<p class="nota">Sem base: ${motivo(x)}.</p>`;
 const tabelaGrafico = (t) => `<details><summary>Ver tabela do gráfico</summary>${t}</details>`;
 const rotDia = (d, curto) => (curto ? String(+d.dia.slice(8)) : dataBr(d.dia));
+
+// Nome no lugar do código, quando o cadastro de usuários do WYMS foi importado.
+function comNomes(itens) {
+  const u = new Map((estado.data.usuario || []).map((r) => [r.login, r.nome]));
+  return u.size ? itens.map((x) => ({ ...x, nome: u.get(chaveLogin(x.nome)) ?? x.nome })) : itens;
+}
 
 // ---------- seções de gráficos (usadas na Visão geral e nas abas) ----------
 const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { chave: "aud", nome: "OEs auditadas", cor: COR.aud }];
@@ -85,20 +91,20 @@ function secaoTop(A) {
   const par = (itens) => parHbar({ itens, a: { chave: "erros", nome: "Erros localizados", cor: COR.err }, b: { chave: "aud", nome: "Auditadas", cor: COR.aud } });
   const placas = [...A.placas].map((p) => ({ nome: p.nome, aud: p.aud }));
   return grupo("Quem audita e quem erra",
-    painel("Top 5 conferentes", "Auditorias × erros localizados (sobras)", par(A.conferentes)) +
-    painel("Top 5 separadores", "Auditorias × erros localizados (sobras)", par(A.separadores)) +
+    painel("Top 5 conferentes", "Auditorias × erros localizados (sobras)", par(comNomes(A.conferentes))) +
+    painel("Top 5 separadores", "Auditorias × erros localizados (sobras)", par(comNomes(A.separadores))) +
     painel("Top 5 placas", "Auditorias por placa", barras(placas.map((p) => ({ nome: p.nome, v: p.aud })), COR.aud)), "tres");
 }
 
 function secaoEquipe(A) {
   const EA = errosPorAgente(estado.data, estado.mes, placasTsp());
-  const ag = (campo) => A.agentes.filter((a) => a[campo] > 0).map((a) => ({ nome: a.nome, v: a[campo] })).sort((a, b) => b.v - a.v);
+  const ag = (campo) => comNomes(A.agentes).filter((a) => a[campo] > 0).map((a) => ({ nome: a.nome, v: a[campo] })).sort((a, b) => b.v - a.v);
   const un = EA.estado === "ok" ? `Unidade: itens com saldo ≥ 1 caixa · ${fmtInt(EA.cargasLigadas)} de ${fmtInt(EA.cargasComErro)} cargas devolvidas com divergência ligadas à OE pela pesagem · ${fmtInt(EA.semAuditoria)} itens de OEs sem auditoria${EA.pendentes ? ` · ${fmtInt(EA.pendentes)} pendentes (mais de um agente)` : ""} · ${fmtInt(EA.auditadasQueVoltaram)} OEs auditadas voltaram em até 2 dias (fora TSP)` : "Devolução física e pesagem WYMS";
   const tsp = EA.estado === "ok" ? `<details class="nota"><summary>Placas TSP (${fmtInt(placasTsp().size)}) ignoradas</summary><textarea id="placas-tsp" name="placas-tsp" spellcheck="false" autocomplete="off" rows="3" aria-label="Placas TSP, separadas por espaço ou vírgula">${esc([...placasTsp()].join(" "))}</textarea></details>` : "";
   return grupo("Equipe de prevenção",
     painel("Auditorias por agente", "Unidade: auditorias", barras(ag("aud"), COR.aud)) +
     painel("Erros localizados por agente", "Unidade: erros (sobras)", ag("erros").length ? barras(ag("erros"), COR.err) : semRegistro) +
-    painel("Erros confirmados pela devolução", un, (EA.estado === "ok" ? (EA.agentes.length ? barras(EA.agentes.slice(0, 5), COR.err) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) + tsp), "tres");
+    painel("Erros confirmados pela devolução", un, (EA.estado === "ok" ? (EA.agentes.length ? barras(comNomes(EA.agentes.slice(0, 5)), COR.err) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) + tsp), "tres");
 }
 
 function secaoErros(X) {
@@ -183,7 +189,7 @@ function pgAnomalias() {
     grupo("Quem e onde",
       painel("Valorização por processo", "Unidade: R$ · ocorrências em itens", r$ ? lin(X.porProcesso) : nota$) +
       painel("Valorização por função responsável", "Quem errou, como registrado no checklist", r$ ? lin(X.porFuncao) : nota$) +
-      painel("Top 5 colaboradores", "R$ atribuído ao separador ou conferente indicado como responsável", r$ ? lin(X.colaboradores) : nota$, true));
+      painel("Top 5 colaboradores", "R$ atribuído ao separador ou conferente indicado como responsável", r$ ? lin(comNomes(X.colaboradores)) : nota$, true));
 }
 
 function pgDevolucoes() {
@@ -249,7 +255,9 @@ function pgFontes() {
     ["Placa → peso da devolução", "Placa da auditoria × peso da nota na LEMG0148", ["aud", "devdet"]],
   ].map(([n, d, ex]) => `<tr><td>${esc(n)}</td><td>${esc(d)}</td><td>${ex.every(temFonte) ? '<span class="etq ok">Disponível</span>' : `<span class="etq ruim">Falta ${ex.filter((e) => !temFonte(e)).map((e) => esc(NOMES[e])).join(", ")}</span>`}</td></tr>`).join("");
   const rel = estado.ultimo.length ? `<div class="rolagem"><table class="tabela"><thead><tr><th>Arquivo</th><th>Resultado</th><th>Detalhe</th></tr></thead><tbody>${estado.ultimo.map((r) => `<tr><td>${esc(r.arquivo)}${r.aba ? ` <span class="nota">· aba ${esc(r.aba)}</span>` : ""}</td><td><span class="etq ${r.status === "importado" ? "ok" : r.status === "repetido" ? "" : "ruim"}">${esc(r.status)}</span></td><td>${r.nome ? `${esc(r.nome)} · cabeçalho na linha ${r.header ?? "?"} · ${fmtInt(r.lidas)} lidas, ${fmtInt(r.aceitas ?? 0)} aceitas, ${fmtInt(r.rejeitadas ?? 0)} rejeitadas${r.min ? ` · ${dataBr(r.min)} a ${dataBr(r.max)}` : ""}${r.rejeicoes?.length ? ` · linhas rejeitadas: ${r.rejeicoes.map((x) => x.linha).join(", ")}` : ""}` : esc(r.motivo || "")}</td></tr>`).join("")}</tbody></table></div>` : `<p class="nota">Nenhuma importação nesta sessão.</p>`;
-  return `<section class="grupo"><h2 class="grupo-t">Fontes carregadas e cobertura de datas</h2><div class="rolagem"><table class="tabela"><thead><tr><th>Fonte</th><th class="num">Linhas</th><th>Período efetivo</th><th>Arquivos</th></tr></thead><tbody>${linhas}</tbody></table></div></section>` +
+  const par = basesParadas(estado.data, estado.mes);
+  const paradas = par.length ? `<div class="aviso-demo" role="status"><p><strong>Base sem dados recentes, reimporte:</strong> ${par.map((b) => `${esc(spec(b.id).nome)} até ${dataBr(b.ate)}`).join("; ")}. Esses números do mês ficam como “Sem base”.</p></div>` : "";
+  return paradas + `<section class="grupo"><h2 class="grupo-t">Fontes carregadas e cobertura de datas</h2><div class="rolagem"><table class="tabela"><thead><tr><th>Fonte</th><th class="num">Linhas</th><th>Período efetivo</th><th>Arquivos</th></tr></thead><tbody>${linhas}</tbody></table></div></section>` +
     `<section class="grupo"><h2 class="grupo-t">Vínculos entre fontes</h2><div class="rolagem"><table class="tabela"><thead><tr><th>Vínculo</th><th>Regra</th><th>Estado</th></tr></thead><tbody>${vinc}</tbody></table></div></section>` +
     `<section class="grupo"><h2 class="grupo-t">Última importação</h2>${rel}</section><button type="button" class="btn perigo" id="btn-limpar">Apagar dados deste navegador</button>`;
 }
@@ -257,6 +265,15 @@ function pgFontes() {
 const RENDER = { geral: pgGeral, auditorias: pgAuditorias, anomalias: pgAnomalias, devolucoes: pgDevolucoes, aderencia: pgAderencia, prefrio: pgPrefrio, fontes: pgFontes };
 
 // ---------- navegação e tela ----------
+const ICONES = { // traço simples, 24×24
+  geral: "M4 4h7v7H4zM13 4h7v4h-7zM13 11h7v9h-7zM4 14h7v6H4z",
+  auditorias: "M9 4h6v3H9zM9 5H6v16h12V5h-3M9 14l2 2 4-4",
+  anomalias: "M12 4l9 16H3zM12 10v4M12 17v.5",
+  devolucoes: "M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-2",
+  aderencia: "M9 3h6M10 3v6l-5 9a2 2 0 002 3h10a2 2 0 002-3l-5-9V3M8 15h8",
+  prefrio: "M12 3v18M4 7l16 10M20 7L4 17",
+  fontes: "M12 16V4M7 9l5-5 5 5M4 16v4h16v-4",
+};
 function prontidao(p) {
   if (p.exige) return p.exige.every(temFonte);
   if (p.qualquer) return p.qualquer.some(temFonte);
@@ -264,8 +281,17 @@ function prontidao(p) {
 }
 
 function desenharNav() {
-  $("nav").innerHTML = PAGINAS.map((p) => p.grupo ? `<div class="nav-rotulo">${esc(p.grupo)}</div>` :
-    `<button type="button" data-ir="${p.id}"${estado.pagina === p.id ? ' aria-current="page"' : ""}><span>${esc(p.nome)}</span>${prontidao(p) ? "" : '<span class="estado">Sem base</span>'}</button>`).join("");
+  const nav = $("nav");
+  if (!nav.children.length) nav.innerHTML = '<i class="marcador" aria-hidden="true"></i>' + PAGINAS.map((p) => p.grupo ? `<div class="nav-rotulo"><span class="rotulo">${esc(p.grupo)}</span></div>` :
+    `<button type="button" data-ir="${p.id}" title="${esc(p.nome)}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONES[p.id]}"/></svg><span class="rotulo">${esc(p.nome)}</span><span class="estado rotulo"></span></button>`).join("");
+  for (const p of PAGINAS.filter((x) => x.id)) {
+    const b = nav.querySelector(`[data-ir="${p.id}"]`), atual = estado.pagina === p.id;
+    b.querySelector(".estado").textContent = prontidao(p) ? "" : "Sem base";
+    if (!atual) { b.removeAttribute("aria-current"); continue; }
+    b.setAttribute("aria-current", "page");
+    const m = nav.querySelector(".marcador"); // desliza até o item atual
+    m.style.transform = `translateY(${b.offsetTop}px)`; m.style.height = `${b.offsetHeight}px`;
+  }
 }
 
 function render() {
@@ -275,18 +301,20 @@ function render() {
   $("carga").textContent = tem ? `${n} de ${FONTES.length} fontes carregadas${estado.demo ? " (fictícias)" : ""}` : "Nenhuma planilha carregada";
   desenharNav();
   const pag = PAGINAS.find((p) => p.id === estado.pagina) || PAGINAS[0];
+  $("btn-importar").hidden = pag.id !== "fontes";
   $("pagina-t").textContent = pag.nome;
   if (!tem) { $("pagina-sub").textContent = ""; return; }
   if (!lista.includes(estado.mes)) estado.mes = lista[0];
   $("mes").innerHTML = lista.map((m) => `<option value="${m}"${m === estado.mes ? " selected" : ""}>${esc(mesRotulo(m))}</option>`).join("");
   $("pagina-sub").textContent = estado.pagina === "fontes" ? "O que foi lido, de que período e quais vínculos estão disponíveis" : `Competência ${mesRotulo(estado.mes)}`;
-  const par = basesParadas(estado.data, estado.mes), av = $("aviso-bases");
-  av.hidden = !par.length;
-  av.innerHTML = par.length ? `<p><strong>Base sem dados recentes, reimporte:</strong> ${par.map((b) => `${esc(spec(b.id).nome)} até ${b.ate.split("-").reverse().join("/")}`).join("; ")}. Esses números do mês ficam como “Sem base”.</p>` : "";
   $("pagina").innerHTML = RENDER[pag.id]();
 }
 
-function ir(id) { estado.pagina = id; render(); window.scrollTo({ top: 0 }); $("principal").focus({ preventScroll: true }); }
+function ir(id) {
+  estado.pagina = id; render(); window.scrollTo({ top: 0 });
+  const pg = $("pagina"); pg.classList.remove("entra"); void pg.offsetWidth; pg.classList.add("entra"); // reinicia a transição da aba
+   $("principal").focus({ preventScroll: true });
+}
 
 // ---------- registros (drill-down) ----------
 const COLS = { exp: ["oe", "nf", "placa", "dt", "ref", "peso", "tipo"], aud: ["id", "oe", "placa", "dt", "agente", "conferente", "separador", "processo"], erro: ["id", "bloco", "oe", "tipo", "item", "qtd", "quem", "ref"], "erro-todas": ["id", "bloco", "oe", "tipo", "item", "qtd", "quem", "ref"],

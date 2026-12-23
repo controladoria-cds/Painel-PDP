@@ -18,6 +18,9 @@ const cab = (d) => {
 };
 const COMP = /^(\d{4})(\d{2})\d{2}(?:\d{6})?$/;
 
+/** Login do WYMS comparável entre fontes (com ou sem zero à esquerda). */
+export const chaveLogin = (v) => String(v ?? "").trim().toUpperCase().replace(/^0+/, "");
+
 export const SPECS = [
   { // checklist de erros: tem 'PESO AUDITADO' e blocos de divergência; vem antes da auditoria
     id: "erro", nome: "Check List Erros de Expedição", grao: "linha de divergência (bloco)",
@@ -178,6 +181,14 @@ export const SPECS = [
       const dt = DT(d.DATADECRIACAO), sep = UP(d.IDSEPARADOR);
       if (!dt || !sep) return null;
       return [{ ref: dt.slice(0, 10), carga: COD(d.CARGA), oe: COD(d.OEVIAGEM), item: COD(d.PRODUTO), sep }]; // sem dt: só o dia, para pesar menos
+    },
+  },
+  { // usuários do WYMS: só login e nome (CPF, e-mail e telefone nunca são guardados)
+    id: "usuario", nome: "WYMS Usuários (0102001W)", grao: "login", dim: true,
+    req: ["LOGIN", "CPF", "NOME", "TENTATIVASDELOGIN"],
+    map(d) {
+      const login = chaveLogin(d.LOGIN), nome = UP(d.NOME);
+      return login && nome ? [{ login, nome }] : null;
     },
   },
   { // cadastros: a carga nova substitui a anterior inteira (sem período)

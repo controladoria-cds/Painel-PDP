@@ -8,7 +8,7 @@ export const JANELA_DEV_AUDITORIA_DIAS = 30; // devolução → auditoria da OE 
 export const JANELA_ADERENCIA_DIAS = 15; // teste → retorno por placa + item (legado: 15 dias)
 export const PERIODICAS = ["exp", "aud", "erro", "teste", "amostra", "prefrio", "dev", "devdet"];
 export const WYMS = ["waud", "wconf", "wdet", "devfis", "balanca", "wsep"]; // bases WYMS (CSV/xlsx): também definem os meses disponíveis
-export const CADASTROS = ["item", "custo", "frete"];
+export const CADASTROS = ["item", "custo", "frete", "usuario"];
 export const FONTES = [...PERIODICAS, ...WYMS, ...CADASTROS];
 
 const mesDe = (ref) => ref.slice(0, 7);

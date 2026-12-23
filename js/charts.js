@@ -12,6 +12,26 @@ function passo(max) {
 }
 
 /**
+ * Caminho SVG suavizado (Hermite cúbica monótona): passa por todos os pontos e não ultrapassa os valores,
+ * então um dia zerado não vira número negativo no desenho.
+ */
+export function curva(pts) {
+  if (!pts.length) return "";
+  const n = pts.length, d = [], m = [];
+  for (let i = 0; i < n - 1; i++) d.push((pts[i + 1][1] - pts[i][1]) / (pts[i + 1][0] - pts[i][0]));
+  for (let i = 0; i < n; i++) {
+    const a = d[i - 1] ?? d[i] ?? 0, b = d[i] ?? a;
+    m.push(a * b <= 0 ? 0 : (2 * a * b) / (a + b));
+  }
+  let c = `M${pts[0][0]},${pts[0][1]}`;
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], h = (x1 - x0) / 3;
+    c += `C${x0 + h},${y0 + m[i] * h} ${x1 - h},${y1 - m[i + 1] * h} ${x1},${y1}`;
+  }
+  return c;
+}
+
+/**
  * Colunas agrupadas por dia. series: [{chave, nome, cor}]. unidade só entra no tooltip e no rótulo do eixo.
  * Devolve {svg, tabela}: a tabela é a mesma informação em texto, para conferir os números.
  */
@@ -40,7 +60,7 @@ export function colunas({ dados, series, rotulo, unidade = "", formato = fmtInt,
   if (linha) { // faixa própria no topo, com escala separada, para a série pequena não sumir
     const lm = Math.max(1, ...dados.map((d) => d[linha.chave] || 0));
     const pts = dados.map((d, i) => [m.l + i * gw + gw / 2, faixa - 8 - ((d[linha.chave] || 0) / lm) * (faixa - 26), d[linha.chave] || 0]);
-    g += `<polyline points="${pts.map(([x, py]) => `${x},${py}`).join(" ")}" fill="none" stroke="${linha.cor}" stroke-width="2"/>` +
+    g += `<path class="curva" d="${curva(pts)}" pathLength="1" fill="none" stroke="${linha.cor}" stroke-width="2"/>` +
       pts.map(([x, py, v]) => `<circle cx="${x}" cy="${py}" r="2.5" fill="${linha.cor}"/><text x="${x}" y="${py - 6}" class="num-g" text-anchor="middle" style="fill:${linha.cor}">${fmtInt(v)}</text>`).join("");
   }
   const svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(titulo)}" class="grafico">${g}</svg>`;
@@ -61,7 +81,7 @@ export function medidor({ valor, meta = null, cor = "var(--azul)", rotulo }) {
   return `<svg class="medidor" viewBox="0 0 240 128" role="img" aria-label="${esc(texto)}"><path class="fundo" d="${arco}"/>${v ? `<path class="arco" d="${arco}" pathLength="100" stroke-dasharray="${v * 100} 100" style="stroke:${cor}"/>` : ""}${marca}${escala}<text class="valor" x="120" y="112">${fmtPct(valor)}</text></svg>`;
 }
 
-export const COR = { exp: "#8fa8c8", aud: "#1f3a5f", err: "#a8402f", dev: "#3f6190", neutro: "#c4b99f", ok: "#1f3a5f", alerta: "#a8402f" };
+export const COR = { exp: "#a9c2ee", aud: "#1b5bc4", err: "#c0392b", dev: "#5f86cc", neutro: "#c5cdd9", ok: "#1b5bc4", alerta: "#c0392b" };
 
 /**
  * Barras horizontais em HTML. linhas: [{rot, segs:[{v, cor, nome}], texto}]. Escala comum a todas as linhas (ou `max`).
@@ -99,7 +119,7 @@ export function placasTemp(linhas) {
   const tMin = Math.min(...temps), tAmp = Math.max(1e-9, Math.max(...temps) - tMin);
   const yT = (t) => 110 - ((t - tMin) / tAmp) * 80;
   const pts = linhas.map((l, i) => (l.media == null ? null : [i * gw + gw / 2, yT(l.media), l.media])).filter(Boolean);
-  return `<svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Medições e temperatura média por placa">${linhas.map((l, i) => { const h = (l.n / nMax) * 90; return `<rect x="${i * gw + gw * 0.2}" y="${base - h}" width="${gw * 0.6}" height="${h}" fill="${COR.aud}" rx="2"/><text x="${i * gw + gw / 2}" y="${base - h - 4}" class="num-g" text-anchor="middle">${l.n}</text><text x="${i * gw + gw / 2}" y="${H - 10}" class="eixo" text-anchor="middle">${esc(l.nome)}</text>`; }).join("")}<polyline points="${pts.map(([x, y]) => `${x},${y}`).join(" ")}" fill="none" stroke="${COR.err}" stroke-width="2"/>${pts.map(([x, y, t]) => `<circle cx="${x}" cy="${y}" r="3" fill="${COR.err}"/><text x="${x}" y="${y - 8}" class="num-g" text-anchor="middle" style="fill:${COR.err}">${fmtDec(t, 1)} °C</text>`).join("")}</svg>` + legenda([{ nome: "Medições", cor: COR.aud }, { nome: "Temperatura média", cor: COR.err }]);
+  return `<svg viewBox="0 0 ${W} ${H}" class="grafico" role="img" aria-label="Medições e temperatura média por placa">${linhas.map((l, i) => { const h = (l.n / nMax) * 90; return `<rect x="${i * gw + gw * 0.2}" y="${base - h}" width="${gw * 0.6}" height="${h}" fill="${COR.aud}" rx="2"/><text x="${i * gw + gw / 2}" y="${base - h - 4}" class="num-g" text-anchor="middle">${l.n}</text><text x="${i * gw + gw / 2}" y="${H - 10}" class="eixo" text-anchor="middle">${esc(l.nome)}</text>`; }).join("")}<path class="curva" d="${curva(pts)}" pathLength="1" fill="none" stroke="${COR.err}" stroke-width="2"/>${pts.map(([x, y, t]) => `<circle cx="${x}" cy="${y}" r="3" fill="${COR.err}"/><text x="${x}" y="${y - 8}" class="num-g" text-anchor="middle" style="fill:${COR.err}">${fmtDec(t, 1)} °C</text>`).join("")}</svg>` + legenda([{ nome: "Medições", cor: COR.aud }, { nome: "Temperatura média", cor: COR.err }]);
 }
 
 /** Um ponto por medição (dia × temperatura) com a linha do limite. Acima do limite = losango vermelho. */
