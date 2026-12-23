@@ -73,10 +73,14 @@ code { background: rgba(20, 35, 58, .08); padding: 1px 5px; border-radius: 3px; 
 .proc dt { color: var(--muted); } .proc dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .proc dd.sem { color: var(--muted); font-weight: 400; }
 
-.barra { position: relative; height: 12px; background: rgba(20, 35, 58, .12); border-radius: 6px; margin: 22px 0 6px; }
-.barra-v { position: absolute; inset: 0 auto 0 0; border-radius: 6px; }
-.meta { position: absolute; top: -6px; bottom: -6px; width: 2px; background: var(--ink); }
-.meta-rotulo { position: absolute; bottom: 100%; right: -2px; font-size: 0.75rem; white-space: nowrap; padding-bottom: 2px; }
+.medidores { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--gap); }
+.medidores .kpi { text-align: center; justify-items: center; }
+.medidor { width: 100%; max-width: 320px; }
+.medidor .fundo, .medidor .arco { fill: none; stroke-width: 22; }
+.medidor .fundo { stroke: rgba(20, 35, 58, .12); }
+.medidor .alvo { stroke: var(--alerta); stroke-width: 3; }
+.medidor .escala { font-size: 9px; fill: var(--muted); text-anchor: middle; dominant-baseline: middle; }
+.medidor .valor { font-size: 28px; font-weight: 600; fill: var(--ink); text-anchor: middle; font-variant-numeric: tabular-nums; }
 
 .paineis { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: var(--gap); }
 @media (max-width: 520px) { .paineis { grid-template-columns: 1fr; } }

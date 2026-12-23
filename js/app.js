@@ -1,5 +1,5 @@
 import { errosPorAgente, resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
-import { colunas, barra, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
+import { colunas, medidor, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
 import { spec, SPECS } from "./sources.js";
 import { importar } from "./importer.js";
 import { carregar, limparTudo } from "./store.js";
@@ -75,6 +75,17 @@ function graficoDia(serie, series, un, formato) {
 }
 
 // ---------- páginas ----------
+function medidores(G) {
+  const ok = G.estado === "ok", ac = ok ? G.acuracidade : null, cob = ok ? G.cobertura : null;
+  const um = (titulo, valor, detalhe, opcoes) => `<article class="kpi"><h3>${titulo}</h3>${valor == null ? '<div class="v sem">Sem base</div>' : medidor({ valor, rotulo: titulo, ...opcoes })}<div class="d">${detalhe}</div></article>`;
+  const semAc = "Precisa de auditoria e base de erros (Check List Erros ou WYMS Detalhe)";
+  return `<section class="grupo"><h2 class="grupo-t">Auditorias</h2><div class="medidores">${
+    um("% auditado", cob, cob != null ? `${fmtInt(G.cargasAuditadas)} cargas auditadas ÷ ${fmtInt(G.expedidas)} expedidas` : "Precisa de expedição e auditoria", { cor: COR.aud })}${
+    um("% erros localizados", ac ? ac.erros / ac.den : null, ac ? `${fmtInt(ac.erros)} auditorias com erro em ${fmtInt(ac.den)}` : semAc, { cor: COR.err })}${
+    um("Acuracidade", ac ? ac.valor : null, ac ? `${ac.valor >= META_ACURACIDADE ? "Dentro" : "Abaixo"} da meta de ${fmtPct(META_ACURACIDADE, 0)}` : semAc, { cor: COR.aud, meta: META_ACURACIDADE })
+  }</div></section>`;
+}
+
 function pgGeral() {
   const { data, mes } = estado, k = kpis(data, mes), G = resumoGeral(data, mes), an = anomalias(data, mes), dv = devolucoes(data, mes), ad = aderencia(data, mes), pf = prefrio(data, mes, estado.limite), am = amostragem(data, mes);
   const dl = (linhas) => `<dl>${linhas.map(([t, v]) => `<dt>${esc(t)}</dt><dd${v == null ? ' class="sem"' : ""}>${v ?? "Sem base"}</dd>`).join("")}</dl>`;
@@ -88,7 +99,7 @@ function pgGeral() {
     card("prefrio", "Pré-frio e amostragem", (ok(pf) ? dl([["Medições de pré-frio", fmtInt(pf.medicoes)], ["OEs com pré-frio", ok(pf.cobertura) ? fmtPct(pf.cobertura.valor) : null], ["Temperatura média", pf.media != null ? `${fmtDec(pf.media, 1)} °C` : null], ["Fora da meta", fmtInt(pf.fora)]]) : semBaseBloco(pf)) + (ok(am) ? dl([["Coletas de amostragem", fmtInt(am.coletas)]]) : "")),
   ].join("");
   const serie = colunas({ dados: require_serie(), series: sDia(), rotulo: rotDia, titulo: "Expedidas, auditadas e erros por dia" });
-  return `<section class="grupo"><h2 class="grupo-t">Processos</h2><div class="processos">${cards}</div></section>` +
+  return medidores(G) + `<section class="grupo"><h2 class="grupo-t">Processos</h2><div class="processos">${cards}</div></section>` +
     grupo("Dia a dia", painel("Expedidas × Auditadas × Erros", `Unidade: OEs · Eixo X: dia operacional · ${mesRotulo(mes)}`, `${serie.svg}${legenda(sDia())}${tabelaGrafico(serie.tabela)}`, true), "paineis");
 }
 const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { chave: "aud", nome: "OEs auditadas", cor: COR.aud }, { chave: "erros", nome: "Erros (sobras)", cor: COR.err }];
@@ -99,17 +110,13 @@ function pgAuditorias() {
   const cartoes = [
     kpi({ titulo: "OEs expedidas", valor: ok(k.expedidas) ? fmtInt(k.expedidas.valor) : null, detalhe: ok(k.expedidas) ? "OEs distintas, data de faturamento ajustada" : motivo(k.expedidas), ver: "exp" }),
     kpi({ titulo: "Cargas auditadas", valor: gok ? fmtInt(G.cargasAuditadas) : null, detalhe: gok ? `${fmtInt(G.auditorias)} auditorias · HashData e WYMS` : motivo(G), ver: "aud" }),
-    kpi({ titulo: "Cobertura de auditoria", valor: gok && G.cobertura != null ? fmtPct(G.cobertura) : null, detalhe: gok && G.cobertura != null ? `${fmtInt(G.cargasAuditadas)} cargas auditadas ÷ ${fmtInt(G.expedidas)} expedidas` : "Precisa de expedição e auditoria", extra: gok && G.cobertura != null ? barra({ valor: G.cobertura, cor: COR.aud }) : "" }),
     kpi({ titulo: "Peso auditado", valor: gok ? `${fmtDec(G.pesoAuditado, 0)} kg` : null, detalhe: "Peso faturado das OEs auditadas, uma vez por OE" }),
     kpi({ titulo: "Anomalias", valor: gok ? fmtInt(G.anomalias) : null, detalhe: gok ? `${fmtDec(G.pesoAnomalias, 1)} kg · HashData por OE com erro, WYMS por item divergente${G.incompletas ? ` · ${fmtInt(G.incompletas)} auditorias incompletas fora` : ""}` : motivo(G), ver: "erro-todas" }),
     kpi({ titulo: "Perda contida", valor: gok ? fmtBRL(G.perdaContida) : null, detalhe: gok ? `Peso da anomalia × custo do item${G.semCusto ? ` · ${fmtInt(G.semCusto)} sem custo` : ""}${G.semKg ? ` · ${fmtInt(G.semKg)} sem peso` : ""}` : motivo(G) }),
-    kpi({ titulo: "Acuracidade", largo: true, valor: gok && G.acuracidade ? fmtPct(G.acuracidade.valor) : null,
-      detalhe: gok && G.acuracidade ? `${G.acuracidade.valor >= META_ACURACIDADE ? "Dentro" : "Abaixo"} da meta · ${fmtInt(G.acuracidade.erros)} auditorias com erro em ${fmtInt(G.acuracidade.den)}` : "Precisa de auditoria e base de erros (Check List Erros ou WYMS Detalhe)",
-      extra: gok && G.acuracidade ? barra({ valor: G.acuracidade.valor, meta: META_ACURACIDADE, cor: G.acuracidade.valor >= META_ACURACIDADE ? COR.ok : COR.alerta }) : "" }),
   ].join("");
   const pares = (itens) => parHbar({ itens, a: { chave: "aud", nome: "Auditorias", cor: COR.aud }, b: { chave: "erros", nome: "Erros localizados", cor: COR.err } });
   const placas = A.placas.length ? `<div class="duplo"><div>${hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.aud, cor: COR.aud }] })) })}<p class="un">Auditorias</p></div><div>${A.placasDevBase ? hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.devKg, cor: COR.dev }] })), formato: (n) => fmtDec(n, 1), unidade: " kg" }) : semBaseBloco({ motivo: "LEMG0148 não cobre a competência" })}<p class="un">Peso da devolução (kg)</p></div></div>` : `<p class="nota">Sem registros no recorte.</p>`;
-  return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${cartoes}</div></section>` +
+  return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${cartoes}</div></section>` + medidores(G) +
     grupo("Dia a dia", painel("Expedidas × Auditadas × Erros", `Unidade: OEs · Eixo X: dia operacional · ${mesRotulo(mes)}`, graficoDia(A.serie, sDia(), "OEs por dia", fmtInt), true)) +
     grupo("Quem audita e quem erra",
       painel("Top 5 conferentes", "Auditorias × erros localizados (sobras) · ordem: auditorias, depois erros, depois nome", pares(A.conferentes)) +
