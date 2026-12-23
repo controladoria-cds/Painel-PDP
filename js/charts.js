@@ -76,7 +76,7 @@ export function medidor({ valor, meta = null, cor = "var(--azul)", rotulo }) {
   const ponto = (f, r) => `${(120 - r * Math.cos(Math.PI * f)).toFixed(1)} ${(115 - r * Math.sin(Math.PI * f)).toFixed(1)}`;
   const arco = `M${ponto(0, 80)}A80 80 0 0 1 ${ponto(1, 80)}`;
   const escala = [0, 0.25, 0.5, 0.75, 1].map((f) => { const [x, y] = ponto(f, 102).split(" "); return `<text class="escala" x="${x}" y="${y}">${f * 100}</text>`; }).join("");
-  const marca = meta == null ? "" : `<path class="alvo" d="M${ponto(meta, 66)}L${ponto(meta, 94)}"/>`;
+  const marca = meta == null ? "" : `<path class="alvo" d="M${ponto(meta, 66)}L${ponto(meta, 94)}"/><text class="alvo-t" x="${ponto(meta, 106).split(" ")[0]}" y="${ponto(meta, 106).split(" ")[1]}">${fmtPct(meta, 0)}</text>`;
   const texto = `${rotulo}: ${fmtPct(valor)}${meta == null ? "" : `, meta ${fmtPct(meta, 0)}`}`;
   return `<svg class="medidor" viewBox="0 0 240 128" role="img" aria-label="${esc(texto)}"><path class="fundo" d="${arco}"/>${v ? `<path class="arco" d="${arco}" pathLength="100" stroke-dasharray="${v * 100} 100" style="stroke:${cor}"/>` : ""}${marca}${escala}<text class="valor" x="120" y="112">${fmtPct(valor)}</text></svg>`;
 }

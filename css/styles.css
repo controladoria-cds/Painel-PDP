@@ -88,6 +88,7 @@ code { background: rgba(20, 27, 42, .08); padding: 1px 5px; border-radius: 3px; 
 .medidor .fundo, .medidor .arco { fill: none; stroke-width: 22; }
 .medidor .fundo { stroke: var(--trilho); }
 .medidor .alvo { stroke: var(--alerta); stroke-width: 3; }
+.medidor .alvo-t { font-size: 10px; font-weight: 700; fill: var(--alerta); text-anchor: middle; dominant-baseline: middle; }
 .medidor .escala { font-size: 9px; fill: var(--muted); text-anchor: middle; dominant-baseline: middle; }
 .medidor .valor { font-size: 28px; font-weight: 600; fill: var(--ink); text-anchor: middle; font-variant-numeric: tabular-nums; }
 

@@ -153,7 +153,7 @@ function medidores(G) {
 
 function pgGeral() {
   const { data, mes } = estado, G = resumoGeral(data, mes), A = auditorias(data, mes), ad = aderencia(data, mes), dv = devolucoes(data, mes), gok = G.estado === "ok";
-  const faixa = [["OEs expedidas", ok(A.kpis.expedidas) ? fmtInt(A.kpis.expedidas.valor) : null], ["Cargas auditadas", gok ? fmtInt(G.cargasAuditadas) : null], ["Peso auditado (kg)", gok ? fmtDec(G.pesoAuditado, 0) : null], ["Anomalias", gok ? fmtInt(G.anomalias) : null], ["Peso das anomalias (kg)", gok ? fmtDec(G.pesoAnomalias, 1) : null], ["Testes de aderência", ok(ad) ? fmtInt(ad.testes) : null], ["Perda contida", gok ? fmtBRL(G.perdaContida) : null], ["Peso devolvido (kg)", ok(dv) ? fmtDec(dv.kg, 0) : null], ["Acuracidade (meta 95%)", gok && G.acuracidade ? fmtPct(G.acuracidade.valor) : null]];
+  const faixa = [["OEs expedidas", ok(A.kpis.expedidas) ? fmtInt(A.kpis.expedidas.valor) : null], ["Cargas auditadas", gok ? fmtInt(G.cargasAuditadas) : null], ["Peso auditado (kg)", gok ? fmtDec(G.pesoAuditado, 0) : null], ["Anomalias", gok ? fmtInt(G.anomalias) : null], ["Peso das anomalias (kg)", gok ? fmtDec(G.pesoAnomalias, 1) : null], ["Testes de aderência", ok(ad) ? fmtInt(ad.testes) : null], ["Perda contida", gok ? fmtBRL(G.perdaContida) : null], ["Peso devolvido (kg)", ok(dv) ? fmtDec(dv.kg, 0) : null]];
   return `<section class="grupo"><h2 class="grupo-t">Indicadores do período</h2><div class="faixa">${faixa.map(([t, v]) => `<div>${t}<b>${v ?? "Sem base"}</b></div>`).join("")}</div></section>` +
     medidores(G) + graficoExpAud(A) + secaoTop(A) + secaoErros(anomalias(data, mes)) + secaoEquipe(A) + secaoTestes(ad) + secaoPrefrio(prefrio(data, mes, estado.limite));
 }
