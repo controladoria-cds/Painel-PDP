@@ -133,3 +133,15 @@ dialog::backdrop { background: rgba(20, 35, 58, .5); }
   .conteudo { padding: 0 16px 48px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+.faixa { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.faixa div { background: var(--surf); border: 1px solid var(--line); border-radius: var(--r); padding: 8px 12px; font-size: 0.8125rem; color: var(--muted); }
+.faixa b { display: block; font-size: 1.25rem; color: var(--ink); font-variant-numeric: tabular-nums; }
+.tres { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--gap); }
+.par { display: grid; grid-template-columns: minmax(70px, 130px) 1fr; gap: 8px; align-items: center; font-size: 0.8125rem; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.par .rot { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pb { display: grid; grid-template-columns: 1fr 3em; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.pb .trilho { height: 10px; } .pb .trilho i { display: block; height: 100%; border-radius: 2px; }
+.num-g { font-size: 9px; fill: var(--ink); font-variant-numeric: tabular-nums; }
+.limite { stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.rosca { display: block; width: 100%; max-width: 220px; margin: 8px auto; }
+.rosca .valor { font-size: 18px; font-weight: 600; fill: var(--ink); text-anchor: middle; }

@@ -1,5 +1,5 @@
 import { errosPorAgente, resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
-import { colunas, medidor, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
+import { colunas, medidor, rosca, placasTemp, dispersao, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
 import { spec, SPECS } from "./sources.js";
 import { importar } from "./importer.js";
 import { carregar, limparTudo } from "./store.js";
@@ -69,9 +69,67 @@ const semBaseBloco = (x) => `<p class="nota">Sem base: ${motivo(x)}.</p>`;
 const tabelaGrafico = (t) => `<details><summary>Ver tabela do gráfico</summary>${t}</details>`;
 const rotDia = (d, curto) => (curto ? String(+d.dia.slice(8)) : dataBr(d.dia));
 
-function graficoDia(serie, series, un, formato) {
-  const g = colunas({ dados: serie, series, rotulo: rotDia, titulo: un, formato });
-  return `${g.svg}${legenda(series)}${tabelaGrafico(g.tabela)}`;
+// ---------- seções de gráficos (usadas na Visão geral e nas abas) ----------
+const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { chave: "aud", nome: "OEs auditadas", cor: COR.aud }];
+const LINHA_ERRO = { chave: "erros", nome: "Erros (sobras)", cor: COR.err };
+const barras = (linhas, cor, formato = fmtInt) => hbar({ formato, linhas: linhas.map((l) => ({ rot: l.nome, segs: [{ v: l.v, cor }] })) });
+const semRegistro = `<p class="nota">Sem registros no recorte.</p>`;
+
+function graficoExpAud(A) {
+  const erros = ok(A.kpis.errosSobra) ? LINHA_ERRO : null; // sem base de erros, não desenhar zeros
+  const g = colunas({ dados: A.serie, series: sDia(), linha: erros, valores: true, rotulo: rotDia, titulo: "Expedidas, auditadas e erros por dia" });
+  return `<section class="grupo"><h2 class="grupo-t">Dia a dia</h2><div class="paineis">${painel("Expedidas × Auditadas × Erros", `Unidade: OEs · ${mesRotulo(estado.mes)}`, `${g.svg}${legenda(erros ? [...sDia(), erros] : sDia())}${tabelaGrafico(g.tabela)}`, true)}</div></section>`;
+}
+
+function secaoTop(A) {
+  const par = (itens) => parHbar({ itens, a: { chave: "erros", nome: "Erros localizados", cor: COR.err }, b: { chave: "aud", nome: "Auditadas", cor: COR.aud } });
+  const placas = [...A.placas].map((p) => ({ nome: p.nome, aud: p.aud }));
+  return grupo("Quem audita e quem erra",
+    painel("Top 5 conferentes", "Auditorias × erros localizados (sobras)", par(A.conferentes)) +
+    painel("Top 5 separadores", "Auditorias × erros localizados (sobras)", par(A.separadores)) +
+    painel("Top 5 placas", "Auditorias por placa", barras(placas.map((p) => ({ nome: p.nome, v: p.aud })), COR.aud)), "tres");
+}
+
+function secaoEquipe(A) {
+  const EA = errosPorAgente(estado.data, estado.mes, placasTsp());
+  const ag = (campo) => A.agentes.filter((a) => a[campo] > 0).map((a) => ({ nome: a.nome, v: a[campo] })).sort((a, b) => b.v - a.v);
+  const un = EA.estado === "ok" ? `Unidade: itens com saldo ≥ 1 caixa · ${fmtInt(EA.cargasLigadas)} de ${fmtInt(EA.cargasComErro)} cargas devolvidas com divergência ligadas à OE pela pesagem · ${fmtInt(EA.semAuditoria)} itens de OEs sem auditoria${EA.pendentes ? ` · ${fmtInt(EA.pendentes)} pendentes (mais de um agente)` : ""} · ${fmtInt(EA.auditadasQueVoltaram)} OEs auditadas voltaram em até 2 dias (fora TSP)` : "Devolução física e pesagem WYMS";
+  const tsp = EA.estado === "ok" ? `<details class="nota"><summary>Placas TSP (${fmtInt(placasTsp().size)}) ignoradas</summary><textarea id="placas-tsp" name="placas-tsp" spellcheck="false" autocomplete="off" rows="3" aria-label="Placas TSP, separadas por espaço ou vírgula">${esc([...placasTsp()].join(" "))}</textarea></details>` : "";
+  return grupo("Equipe de prevenção",
+    painel("Auditorias por agente", "Unidade: auditorias", barras(ag("aud"), COR.aud)) +
+    painel("Erros localizados por agente", "Unidade: erros (sobras)", ag("erros").length ? barras(ag("erros"), COR.err) : semRegistro) +
+    painel("Erros confirmados pela devolução", un, (EA.estado === "ok" ? (EA.agentes.length ? barras(EA.agentes.slice(0, 5), COR.err) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) + tsp), "tres");
+}
+
+function secaoErros(X) {
+  if (!ok(X)) return `<section class="grupo"><h2 class="grupo-t">Erros de expedição</h2>${semBaseBloco(X)}</section>`;
+  const r$ = X.valorEstado === "ok", nota$ = `<p class="nota">Sem base: importe Base Itens e Custo Item.</p>`;
+  const lin = (l, cor) => hbar({ linhas: l.slice(0, 5).map((o) => ({ rot: o.nome, segs: [{ v: o.v, cor }], texto: `${fmtBRL(o.v)} · ${fmtInt(o.qtd)} un` })) });
+  const serie = colunas({ dados: X.porDia, series: [{ chave: "valor", nome: "Valor estimado (R$)", cor: COR.aud }], valores: true, rotulo: rotDia, formato: fmtInt, titulo: "Valor estimado por dia" });
+  return grupo("Erros de expedição",
+    painel("Valor estimado por dia", `Unidade: R$ · Check List Erros · ${mesRotulo(estado.mes)}`, r$ ? `${serie.svg}${tabelaGrafico(serie.tabela)}` : nota$, true) +
+    painel("Top 5 itens mais pontuados", "Unidade: R$ · quantidade ao lado", r$ ? lin(X.itens, COR.err) : nota$) +
+    painel("Divergência por tipo", "Unidade: R$", r$ ? lin(X.porTipo, COR.err) : nota$));
+}
+
+function secaoTestes(A) {
+  if (!ok(A)) return `<section class="grupo"><h2 class="grupo-t">Testes de aderência</h2>${semBaseBloco(A)}</section>`;
+  const r = A.retornoEstado === "ok" && A.resolvidos;
+  const leg = [{ nome: "Retornou", cor: COR.aud }, { nome: "Não retornou", cor: COR.err }, { nome: "Aguardando", cor: COR.neutro }];
+  const placas = hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.retornou, cor: COR.aud, nome: "Retornou" }, { v: p.nao, cor: COR.err, nome: "Não retornou" }, { v: p.aguardando, cor: COR.neutro, nome: "Aguardando" }] })) });
+  return grupo("Testes de aderência",
+    painel("Testes aplicados por placa", "Unidade: testes · 10 placas com mais testes", placas + legenda(leg)) +
+    painel("Testes aplicados por transportador", "Unidade: testes", semBaseBloco(A.transportadores)) +
+    painel("Percentual de retorno", r ? `${fmtInt(A.retornou)} de ${fmtInt(A.resolvidos)} testes com resultado; aguardando fica de fora` : "Retornou ÷ testes com resultado", r ? rosca({ rotulo: "Percentual de retorno", parte: { v: A.retornou, ...leg[0] }, resto: { v: A.naoRetornou, ...leg[1] } }) : `<p class="nota">${A.retornoEstado === "ok" ? "Nenhum teste com resultado ainda: todos aguardando." : "Sem base: importe a entrada de devolução (LEMG0148)."}</p>`), "tres");
+}
+
+function secaoPrefrio(P) {
+  if (!ok(P)) return `<section class="grupo"><h2 class="grupo-t">Pré-frio</h2>${semBaseBloco(P)}</section>`;
+  const comTemp = P.fora + P.dentro, dias = [...new Set(P.pontos.map((p) => p.dia))].sort();
+  return grupo("Pré-frio",
+    painel("Placas medidas × temperatura média", "5 placas com mais medições", placasTemp(P.placas.slice(0, 5))) +
+    painel("Percentual fora da meta", `Limite de ${fmtDec(P.limite, 1)} °C · ${fmtInt(P.fora)} de ${fmtInt(comTemp)} medições`, comTemp ? medidor({ valor: P.fora / comTemp, cor: COR.err, rotulo: "Fora da meta" }) : semRegistro) +
+    painel("Temperaturas por dia", `Unidade: °C · ${mesRotulo(estado.mes)}`, dispersao({ pontos: P.pontos, dias, limite: P.limite }), true));
 }
 
 // ---------- páginas ----------
@@ -87,26 +145,14 @@ function medidores(G) {
 }
 
 function pgGeral() {
-  const { data, mes } = estado, k = kpis(data, mes), G = resumoGeral(data, mes), an = anomalias(data, mes), dv = devolucoes(data, mes), ad = aderencia(data, mes), pf = prefrio(data, mes, estado.limite), am = amostragem(data, mes);
-  const dl = (linhas) => `<dl>${linhas.map(([t, v]) => `<dt>${esc(t)}</dt><dd${v == null ? ' class="sem"' : ""}>${v ?? "Sem base"}</dd>`).join("")}</dl>`;
-  const card = (id, titulo, corpo) => `<article class="proc"><div class="proc-topo"><h3>${esc(titulo)}</h3><button type="button" class="btn mini" data-ir="${id}">Abrir</button></div>${corpo}</article>`;
-  const v = (x, f) => (ok(x) ? f(x.valor) : null);
-  const cards = [
-    card("auditorias", "Auditorias e produtividade", dl([["OEs expedidas", v(k.expedidas, fmtInt)], ["Cargas auditadas", G.estado === "ok" ? fmtInt(G.cargasAuditadas) : null], ["Cobertura de auditoria", G.cobertura != null ? fmtPct(G.cobertura) : null], ["Acuracidade (meta 95%)", G.acuracidade ? fmtPct(G.acuracidade.valor) : null]])),
-    card("anomalias", "Anomalias de expedição", G.estado === "ok" ? dl([["Anomalias", fmtInt(G.anomalias)], ["Peso das anomalias", `${fmtDec(G.pesoAnomalias, 1)} kg`], ["Perda contida", fmtBRL(G.perdaContida)], ["Peso auditado", `${fmtDec(G.pesoAuditado, 0)} kg`]]) : ok(an) ? dl([["Ocorrências", fmtInt(an.ocorrencias)], ["Itens (quantidade)", fmtInt(an.qtd)], ["Peso estimado", an.kgEstado === "ok" ? `${fmtDec(an.kg, 1)} kg` : null], ["Valor estimado", an.valorEstado === "ok" ? fmtBRL(an.valor) : null]]) : semBaseBloco(an)),
-    card("devolucoes", "Devoluções", ok(dv) ? dl([["Peso devolvido", `${fmtDec(dv.kg, 1)} kg`], ["Notas", fmtInt(dv.nfs)], ["Clientes", fmtInt(dv.clientesN)], ["Peso de cargas auditadas", dv.vinculo.estado === "ok" && dv.kg ? fmtPct(dv.vinculo.kgAud / dv.kg) : null]]) : semBaseBloco(dv)),
-    card("aderencia", "Testes de aderência", ok(ad) ? dl([["Testes aplicados", fmtInt(ad.testes)], ["Retornou", ad.retornoEstado === "ok" ? fmtInt(ad.retornou) : null], ["Não retornou", ad.retornoEstado === "ok" ? fmtInt(ad.naoRetornou) : null], ["Aguardando", ad.retornoEstado === "ok" ? fmtInt(ad.aguardando) : null]]) : semBaseBloco(ad)),
-    card("prefrio", "Pré-frio e amostragem", (ok(pf) ? dl([["Medições de pré-frio", fmtInt(pf.medicoes)], ["OEs com pré-frio", ok(pf.cobertura) ? fmtPct(pf.cobertura.valor) : null], ["Temperatura média", pf.media != null ? `${fmtDec(pf.media, 1)} °C` : null], ["Fora da meta", fmtInt(pf.fora)]]) : semBaseBloco(pf)) + (ok(am) ? dl([["Coletas de amostragem", fmtInt(am.coletas)]]) : "")),
-  ].join("");
-  const serie = colunas({ dados: require_serie(), series: sDia(), rotulo: rotDia, titulo: "Expedidas, auditadas e erros por dia" });
-  return medidores(G) + `<section class="grupo"><h2 class="grupo-t">Processos</h2><div class="processos">${cards}</div></section>` +
-    grupo("Dia a dia", painel("Expedidas × Auditadas × Erros", `Unidade: OEs · Eixo X: dia operacional · ${mesRotulo(mes)}`, `${serie.svg}${legenda(sDia())}${tabelaGrafico(serie.tabela)}`, true), "paineis");
+  const { data, mes } = estado, G = resumoGeral(data, mes), A = auditorias(data, mes), ad = aderencia(data, mes), dv = devolucoes(data, mes), gok = G.estado === "ok";
+  const faixa = [["OEs expedidas", ok(A.kpis.expedidas) ? fmtInt(A.kpis.expedidas.valor) : null], ["Cargas auditadas", gok ? fmtInt(G.cargasAuditadas) : null], ["Peso auditado (kg)", gok ? fmtDec(G.pesoAuditado, 0) : null], ["Anomalias", gok ? fmtInt(G.anomalias) : null], ["Peso das anomalias (kg)", gok ? fmtDec(G.pesoAnomalias, 1) : null], ["Testes de aderência", ok(ad) ? fmtInt(ad.testes) : null], ["Perda contida", gok ? fmtBRL(G.perdaContida) : null], ["Peso devolvido (kg)", ok(dv) ? fmtDec(dv.kg, 0) : null], ["Acuracidade (meta 95%)", gok && G.acuracidade ? fmtPct(G.acuracidade.valor) : null]];
+  return `<section class="grupo"><h2 class="grupo-t">Indicadores do período</h2><div class="faixa">${faixa.map(([t, v]) => `<div>${t}<b>${v ?? "Sem base"}</b></div>`).join("")}</div></section>` +
+    medidores(G) + graficoExpAud(A) + secaoTop(A) + secaoErros(anomalias(data, mes)) + secaoEquipe(A) + secaoTestes(ad) + secaoPrefrio(prefrio(data, mes, estado.limite));
 }
-const sDia = () => [{ chave: "exp", nome: "OEs expedidas", cor: COR.exp }, { chave: "aud", nome: "OEs auditadas", cor: COR.aud }, { chave: "erros", nome: "Erros (sobras)", cor: COR.err }];
-const require_serie = () => auditorias(estado.data, estado.mes).serie;
 
 function pgAuditorias() {
-  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), EA = errosPorAgente(estado.data, estado.mes, placasTsp()), { mes } = estado, gok = G.estado === "ok";
+  const A = auditorias(estado.data, estado.mes), k = A.kpis, G = resumoGeral(estado.data, estado.mes), gok = G.estado === "ok";
   const cartoes = [
     kpi({ titulo: "OEs expedidas", valor: ok(k.expedidas) ? fmtInt(k.expedidas.valor) : null, detalhe: ok(k.expedidas) ? "OEs distintas, data de faturamento ajustada" : motivo(k.expedidas), ver: "exp" }),
     kpi({ titulo: "Cargas auditadas", valor: gok ? fmtInt(G.cargasAuditadas) : null, detalhe: gok ? `${fmtInt(G.auditorias)} auditorias · HashData e WYMS` : motivo(G), ver: "aud" }),
@@ -114,17 +160,11 @@ function pgAuditorias() {
     kpi({ titulo: "Anomalias", valor: gok ? fmtInt(G.anomalias) : null, detalhe: gok ? `${fmtDec(G.pesoAnomalias, 1)} kg · HashData por OE com erro, WYMS por item divergente${G.incompletas ? ` · ${fmtInt(G.incompletas)} auditorias incompletas fora` : ""}` : motivo(G), ver: "erro-todas" }),
     kpi({ titulo: "Perda contida", valor: gok ? fmtBRL(G.perdaContida) : null, detalhe: gok ? `Peso da anomalia × custo do item${G.semCusto ? ` · ${fmtInt(G.semCusto)} sem custo` : ""}${G.semKg ? ` · ${fmtInt(G.semKg)} sem peso` : ""}` : motivo(G) }),
   ].join("");
-  const pares = (itens) => parHbar({ itens, a: { chave: "aud", nome: "Auditorias", cor: COR.aud }, b: { chave: "erros", nome: "Erros localizados", cor: COR.err } });
-  const placas = A.placas.length ? `<div class="duplo"><div>${hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.aud, cor: COR.aud }] })) })}<p class="un">Auditorias</p></div><div>${A.placasDevBase ? hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.devKg, cor: COR.dev }] })), formato: (n) => fmtDec(n, 1), unidade: " kg" }) : semBaseBloco({ motivo: "LEMG0148 não cobre a competência" })}<p class="un">Peso da devolução (kg)</p></div></div>` : `<p class="nota">Sem registros no recorte.</p>`;
-  return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${cartoes}</div></section>` + medidores(G) +
-    grupo("Dia a dia", painel("Expedidas × Auditadas × Erros", `Unidade: OEs · Eixo X: dia operacional · ${mesRotulo(mes)}`, graficoDia(A.serie, sDia(), "OEs por dia", fmtInt), true)) +
-    grupo("Quem audita e quem erra",
-      painel("Top 5 conferentes", "Auditorias × erros localizados (sobras) · ordem: auditorias, depois erros, depois nome", pares(A.conferentes)) +
-      painel("Top 5 separadores", "Auditorias × erros localizados (sobras) · mesma ordem", pares(A.separadores)) +
+  const placas = A.placas.length ? `<div class="duplo"><div>${hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.aud, cor: COR.aud }] })) })}<p class="un">Auditorias</p></div><div>${A.placasDevBase ? hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.devKg, cor: COR.dev }] })), formato: (n) => fmtDec(n, 1), unidade: " kg" }) : semBaseBloco({ motivo: "LEMG0148 não cobre a competência" })}<p class="un">Peso da devolução (kg)</p></div></div>` : semRegistro;
+  return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${cartoes}</div></section>` + medidores(G) + graficoExpAud(A) + secaoTop(A) + secaoEquipe(A) +
+    grupo("Devolução e divergências",
       painel("Top 5 placas auditadas × peso devolvido", "Dois painéis na mesma ordem; cada um na sua unidade", placas) +
-      painel("Auditorias por agente × erros", "Contagens por agente de prevenção", pares(A.agentes)) +
-      painel("Erros confirmados pela devolução", EA.estado === "ok" ? `Unidade: itens com saldo ≥ 1 caixa · ${fmtInt(EA.cargasLigadas)} de ${fmtInt(EA.cargasComErro)} cargas devolvidas com divergência ligadas à OE pela pesagem · ${fmtInt(EA.semAuditoria)} itens de OEs sem auditoria${EA.pendentes ? ` · ${fmtInt(EA.pendentes)} pendentes (mais de um agente)` : ""} · ${fmtInt(EA.auditadasQueVoltaram)} OEs auditadas voltaram em até 2 dias (fora TSP)` : "Devolução física e pesagem WYMS", (EA.estado === "ok" ? (EA.agentes.length ? hbar({ linhas: EA.agentes.slice(0, 5).map((a) => ({ rot: a.nome, segs: [{ v: a.v, cor: COR.err }] })) }) : `<p class="nota">Nenhum erro confirmado no recorte.</p>`) : semBaseBloco(EA)) + (EA.estado === "ok" ? `<details class="nota"><summary>Placas TSP (${fmtInt(placasTsp().size)}) ignoradas</summary><textarea id="placas-tsp" name="placas-tsp" spellcheck="false" autocomplete="off" rows="3" aria-label="Placas TSP, separadas por espaço ou vírgula">${[...placasTsp()].join(" ")}</textarea></details>` : "")) +
-      painel("Top 5 OEs com mais divergências (sobra)", "Unidade: divergências (ID + bloco)", hbar({ linhas: A.topOes.map((o) => ({ rot: "OE " + o.nome, segs: [{ v: o.v, cor: COR.err }] })) })));
+      painel("Top 5 OEs com mais divergências (sobra)", "Unidade: divergências (ID + bloco)", barras(A.topOes.map((o) => ({ nome: "OE " + o.nome, v: o.v })), COR.err)));
 }
 
 function pgAnomalias() {
@@ -133,20 +173,17 @@ function pgAnomalias() {
   const r$ = X.valorEstado === "ok";
   const lin = (l, f = fmtBRL, u = "") => hbar({ linhas: l.map((o) => ({ rot: o.nome, segs: [{ v: o.v, cor: COR.aud }], texto: `${f(o.v)}${u} · ${fmtInt(o.qtd)} un` })) });
   const nota$ = `<p class="nota">Sem base: importe Base Itens e Custo Item.</p>`;
-  const serie = colunas({ dados: X.porDia, series: [{ chave: "valor", nome: "Valorização (R$)", cor: COR.aud }], rotulo: rotDia, formato: fmtInt, titulo: "Valorização por dia" });
   return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${[
     kpi({ titulo: "Ocorrências", valor: fmtInt(X.ocorrencias), detalhe: "Linhas de divergência (ID + bloco)", ver: "erro-todas" }),
     kpi({ titulo: "Itens em divergência", valor: fmtInt(X.qtd), detalhe: "Soma das quantidades em valor absoluto" }),
     kpi({ titulo: "Peso estimado", valor: X.kgEstado === "ok" ? `${fmtDec(X.kg, 1)} kg` : null, detalhe: X.kgEstado === "ok" ? `${fmtInt(X.kgLinhas)} de ${fmtInt(X.ocorrencias)} linhas com peso · quantidade × kg médio (Base Itens)` : "Importe Base Itens" }),
     kpi({ titulo: "Valor estimado", valor: r$ ? fmtBRL(X.valor) : null, detalhe: r$ ? `${fmtInt(X.valorLinhas)} linhas valorizadas · peso × custo do mês (Custo Item). Regra a reconciliar` : "Importe Base Itens e Custo Item" }),
   ].join("")}</div></section>` +
-    grupo("Valorização",
-      painel("Valorização por dia", `Unidade: R$ · ${mesRotulo(estado.mes)}`, r$ ? `${serie.svg}${tabelaGrafico(serie.tabela)}` : nota$, true) +
+    secaoErros(X) +
+    grupo("Quem e onde",
       painel("Valorização por processo", "Unidade: R$ · ocorrências em itens", r$ ? lin(X.porProcesso) : nota$) +
       painel("Valorização por função responsável", "Quem errou, como registrado no checklist", r$ ? lin(X.porFuncao) : nota$) +
-      painel("Top 5 colaboradores", "R$ atribuído ao separador ou conferente indicado como responsável", r$ ? lin(X.colaboradores) : nota$) +
-      painel("Top 5 itens mais pontuados", "Unidade: R$ · quantidade de itens ao lado", r$ ? lin(X.itens) : nota$) +
-      painel("Divergência principal", "Por tipo de divergência (falta, sobra e outros) · R$", r$ ? lin(X.porTipo) : nota$));
+      painel("Top 5 colaboradores", "R$ atribuído ao separador ou conferente indicado como responsável", r$ ? lin(X.colaboradores) : nota$, true));
 }
 
 function pgDevolucoes() {
@@ -154,7 +191,7 @@ function pgDevolucoes() {
   if (!ok(D)) return `<section class="vazio-pg"><h2>Sem base</h2><p>${motivo(D)}. Importe o relatório LFTG0171.</p></section>`;
   const v = D.vinculo, kg = (n) => `${fmtDec(n, 1)} kg`;
   const lista = (l) => hbar({ linhas: l.map((o) => ({ rot: o.nome, segs: [{ v: o.v, cor: COR.dev }], texto: kg(o.v) })) });
-  const serie = colunas({ dados: D.serie, series: [{ chave: "devKg", nome: "kg devolvidos", cor: COR.dev }], rotulo: rotDia, unidade: " kg", formato: (n) => fmtDec(n, n < 10 ? 1 : 0), titulo: "Peso devolvido por dia" });
+  const serie = colunas({ dados: D.serie, series: [{ chave: "devKg", nome: "kg devolvidos", cor: COR.dev }], rotulo: rotDia, unidade: " kg", valores: true, formato: (n) => fmtDec(n, n < 10 && n > 0 ? 1 : 0), titulo: "Peso devolvido por dia" });
   const cli = D.clientes.map((c) => `<details class="cli"><summary><span class="rot">${esc(c.nome)}</span><span class="trilho"><i style="width:${(c.v / D.clientes[0].v) * 100}%;background:${COR.dev}"></i></span><span class="val">${kg(c.v)}</span></summary><ol class="notas">${c.notas.map((n) => `<li>Nota ${esc(n.nf)} <b>${kg(n.v)}</b></li>`).join("")}</ol></details>`).join("");
   return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${[
     kpi({ titulo: "Peso devolvido", valor: kg(D.kg), detalhe: "Soma do peso das notas, por data de emissão", ver: "dev" }),
@@ -174,33 +211,27 @@ function pgDevolucoes() {
 function pgAderencia() {
   const A = aderencia(estado.data, estado.mes);
   if (!ok(A)) return `<section class="vazio-pg"><h2>Sem base</h2><p>${motivo(A)}. Importe o Check List Teste de Aderência.</p></section>`;
-  const r = A.retornoEstado === "ok", n = (x) => (r ? fmtInt(x) : null), pct = (x) => (x == null ? 0 : x);
+  const r = A.retornoEstado === "ok", n = (x) => (r ? fmtInt(x) : null);
   return `<section class="grupo"><h2 class="grupo-t">Indicadores</h2><div class="kpis">${[
     kpi({ titulo: "Testes aplicados", valor: fmtInt(A.testes), detalhe: `${fmtInt(A.itens)} itens testados${A.oesRepetidas ? ` · ${fmtInt(A.oesRepetidas)} OEs com mais de uma aplicação` : ""}`, ver: "teste" }),
     kpi({ titulo: "Retornou", valor: n(A.retornou), detalhe: "Item voltou pela viagem da OE ou por placa + item em até 15 dias" }),
     kpi({ titulo: "Não retornou", valor: n(A.naoRetornou), detalhe: "Sem retorno e fora da janela de 15 dias" }),
     kpi({ titulo: "Aguardando", valor: n(A.aguardando), detalhe: "Janela de 15 dias ainda aberta no fim dos dados de retorno" }),
   ].join("")}</div></section>` +
-    grupo("Resultado",
-      painel("Resultado %", "Sobre testes com resultado (retornou + não retornou); aguardando fica de fora", r && A.resolvidos ? hbar({ max: 1, formato: (x) => fmtPct(x), linhas: [
-        { rot: "Retornou", segs: [{ v: pct(A.pctRetornou), cor: COR.aud }], texto: `${fmtPct(pct(A.pctRetornou))} · ${fmtInt(A.retornou)} de ${fmtInt(A.resolvidos)}` },
-        { rot: "Não retornou", segs: [{ v: pct(A.pctNao), cor: COR.err }], texto: `${fmtPct(pct(A.pctNao))} · ${fmtInt(A.naoRetornou)} de ${fmtInt(A.resolvidos)}` }] }) : `<p class="nota">Sem base: importe a entrada de devolução (LEMG0148) para o resultado.</p>`) +
-      painel("Testes aplicados por placa", "Unidade: testes · 10 placas com mais testes", `${hbar({ linhas: A.placas.map((p) => ({ rot: p.nome, segs: [{ v: p.retornou, cor: COR.aud, nome: "Retornou" }, { v: p.nao, cor: COR.err, nome: "Não retornou" }, { v: p.aguardando, cor: COR.neutro, nome: "Aguardando" }] })) })}${legenda([{ nome: "Retornou", cor: COR.aud }, { nome: "Não retornou", cor: COR.err }, { nome: "Aguardando", cor: COR.neutro }])}`) +
-      painel("Testes aplicados por transportador", "Unidade: testes", semBaseBloco(A.transportadores)));
+    secaoTestes(A);
 }
 
 function pgPrefrio() {
   const P = prefrio(estado.data, estado.mes, estado.limite), M = amostragem(estado.data, estado.mes);
   const ctrl = `<label class="campo controle">Limite de temperatura (°C)<input type="number" id="limite" step="0.5" value="${estado.limite}"></label><p class="nota">Hipótese do legado: acima do limite conta como fora da meta.</p>`;
-  const bloco1 = ok(P) ? `<section class="grupo"><h2 class="grupo-t">Pré-frio</h2>${ctrl}<div class="kpis">${[
+  const bloco1 = ok(P) ? `<section class="grupo"><h2 class="grupo-t">Indicadores de pré-frio</h2>${ctrl}<div class="kpis">${[
     kpi({ titulo: "Medições", valor: fmtInt(P.medicoes), detalhe: `${fmtInt(P.oes)} OEs distintas · ${fmtInt(P.semTemp)} sem temperatura`, ver: "prefrio" }),
     kpi({ titulo: "OEs com pré-frio", valor: ok(P.cobertura) ? fmtPct(P.cobertura.valor) : null, detalhe: ok(P.cobertura) ? `${fmtInt(P.cobertura.num)} de ${fmtInt(P.cobertura.den)} OEs expedidas` : motivo(P.cobertura) }),
     kpi({ titulo: "Temperatura média", valor: P.media != null ? `${fmtDec(P.media, 1)} °C` : null, detalhe: "Média das medições com temperatura" }),
     kpi({ titulo: "Fora da meta", valor: fmtInt(P.fora), detalhe: `${fmtInt(P.dentro)} dentro · limite ${fmtDec(P.limite, 1)} °C` }),
-  ].join("")}</div><div class="paineis">${
+  ].join("")}</div></section>` + secaoPrefrio(P) + grupo("Detalhe do pré-frio",
     painel("Status do pré-frio", "Unidade: medições · percentual sobre o total", hbar({ linhas: P.status.map((s) => ({ rot: s.nome, segs: [{ v: s.n, cor: COR.aud }], texto: `${fmtInt(s.n)} · ${fmtPct(s.n / P.medicoes)}` })) })) +
-    painel("Placas auditadas e aplicadas", "10 placas com mais medições", `<div class="rolagem"><table class="tabela"><thead><tr><th>Placa</th><th class="num">Medições</th><th class="num">Média °C</th></tr></thead><tbody>${P.placas.map((p) => `<tr><td>${esc(p.nome)}</td><td class="num">${fmtInt(p.n)}</td><td class="num">${p.media != null ? fmtDec(p.media, 1) : "—"}</td></tr>`).join("")}</tbody></table></div>`)
-  }</div></section>` : `<section class="grupo"><h2 class="grupo-t">Pré-frio</h2>${semBaseBloco(P)}</section>`;
+    painel("Placas medidas", "10 placas com mais medições", `<div class="rolagem"><table class="tabela"><thead><tr><th>Placa</th><th class="num">Medições</th><th class="num">Média °C</th></tr></thead><tbody>${P.placas.map((p) => `<tr><td>${esc(p.nome)}</td><td class="num">${fmtInt(p.n)}</td><td class="num">${p.media != null ? fmtDec(p.media, 1) : "—"}</td></tr>`).join("")}</tbody></table></div>`)) : `<section class="grupo"><h2 class="grupo-t">Pré-frio</h2>${semBaseBloco(P)}</section>`;
   const bloco2 = ok(M) ? `<section class="grupo"><h2 class="grupo-t">Amostragem</h2><div class="kpis">${[
     kpi({ titulo: "Coletas", valor: fmtInt(M.coletas), detalhe: "IDs de coleta distintos", ver: "amostra" }),
     kpi({ titulo: "Caixas medidas", valor: fmtInt(M.caixas), detalhe: `${fmtInt(M.pares)} com balança e etiqueta` }),

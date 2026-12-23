@@ -141,14 +141,14 @@ export function auditorias(data, mes) {
   const aud = noMes(data.aud, mes).filter((r) => ehExpedicao(r.processo)), sob = sobrasDe(noMes(data.erro, mes));
   const I = indices(data);
   // Por pessoa: auditorias = IDs distintos em que aparece; erros = sobras (ID + bloco) atribuídas a ela. Uma auditoria conta para cada pessoa envolvida.
-  const porPessoa = (campo, extraE) => {
+  const porPessoa = (campo, extraE, max = 5) => {
     const a = new Map(), e = new Map(), nomes = new Set();
     if (extraE) for (const [n, set] of extraE) { e.set(n, set); nomes.add(n); }
     if (extraE?.aud) for (const [n, set] of extraE.aud) { a.set(n, set); nomes.add(n); }
     for (const r of aud) if (r[campo]) { (a.get(r[campo]) || a.set(r[campo], new Set()).get(r[campo])).add(r.id); nomes.add(r[campo]); }
     for (const r of sob) if (r[campo]) { (e.get(r[campo]) || e.set(r[campo], new Set()).get(r[campo])).add(r.id + "|" + r.bloco); nomes.add(r[campo]); }
     return [...nomes].map((n) => ({ nome: n, aud: a.get(n)?.size || 0, erros: e.get(n)?.size || 0 }))
-      .sort((x, y) => y.aud - x.aud || y.erros - x.erros || x.nome.localeCompare(y.nome, "pt-BR")).slice(0, 5);
+      .sort((x, y) => y.aud - x.aud || y.erros - x.erros || x.nome.localeCompare(y.nome, "pt-BR")).slice(0, max);
   };
   // Placas: auditorias e peso devolvido calculados cada um no seu grão e só depois juntados pela placa
   const audPlaca = new Map();
@@ -160,7 +160,7 @@ export function auditorias(data, mes) {
   const oes = new Map();
   for (const r of sob) if (r.oe) oes.set(r.oe, (oes.get(r.oe) || 0) + 1); // divergências (ID + bloco) por OE
   const topOes = [...oes.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([oe, v]) => ({ nome: oe, v }));
-  return { kpis: k, serie: serieDiaria(data, mes), conferentes: porPessoa("conferente"), separadores: porPessoa("separador", sepDosErrosWyms(data, mes, I)), agentes: porPessoa("agente"), placas,
+  return { kpis: k, serie: serieDiaria(data, mes), conferentes: porPessoa("conferente"), separadores: porPessoa("separador", sepDosErrosWyms(data, mes, I)), agentes: porPessoa("agente", null, Infinity), placas,
     placasDevBase: cobre(data, "devdet", mes), topOes, temDescricao: I.descItem.size > 0 };
 }
 
@@ -278,7 +278,7 @@ export function prefrio(data, mes, limite = LIMITE_PREFRIO_C) {
   const expRows = cobre(data, "exp", mes) ? noMes(data.exp, mes) : null, oesExp = expRows ? new Set(expRows.map((r) => r.oe)) : null, exp = oesExp ? oesExp.size : null;
   return {
     estado: "ok", medicoes: rows.length, oes: distintos(rows, "oe"), semTemp: rows.length - comTemp.length, media: comTemp.length ? soma(comTemp, "temp") / comTemp.length : null,
-    fora: fora.length, dentro: comTemp.length - fora.length, limite, cobertura: exp != null ? razao(new Set(rows.map((r) => r.oe).filter((o) => o != null && oesExp.has(o))).size, exp, "Sem OEs expedidas") : semBase("Expedido Mês não cobre a competência"),
+    fora: fora.length, dentro: comTemp.length - fora.length, limite, pontos: comTemp.map((r) => ({ dia: r.ref, temp: r.temp })), cobertura: exp != null ? razao(new Set(rows.map((r) => r.oe).filter((o) => o != null && oesExp.has(o))).size, exp, "Sem OEs expedidas") : semBase("Expedido Mês não cobre a competência"),
     status: [...status.entries()].map(([nome, n]) => ({ nome, n })).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR")),
     placas: [...placas.entries()].map(([nome, o]) => ({ nome, n: o.n, media: o.nt ? o.s / o.nt : null })).sort((a, b) => b.n - a.n || a.nome.localeCompare(b.nome, "pt-BR")).slice(0, 10),
   };
