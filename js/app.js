@@ -1,6 +1,7 @@
 import { errosPorAgente, resumoGeral, basesParadas, kpis, auditorias, anomalias, devolucoes, aderencia, prefrio, amostragem, meses, registros, resumoFontes, FONTES, CADASTROS, META_ACURACIDADE, LIMITE_PREFRIO_C } from "./rules.js";
 import { colunas, medidor, rosca, placasTemp, dispersao, hbar, parHbar, legenda, COR, fmtInt, fmtDec, fmtPct, esc } from "./charts.js";
 import { spec, SPECS, chaveLogin } from "./sources.js";
+import { nomeCurto } from "./norm.js";
 import { importar } from "./importer.js";
 import { carregar, limparTudo } from "./store.js";
 import { dadosDemo, MES_DEMO } from "./demo.js";
@@ -72,7 +73,7 @@ const rotDia = (d, curto) => (curto ? String(+d.dia.slice(8)) : dataBr(d.dia));
 // Nome no lugar do código, quando o cadastro de usuários do WYMS foi importado.
 function comNomes(itens) {
   const u = new Map((estado.data.usuario || []).map((r) => [r.login, r.nome]));
-  return u.size ? itens.map((x) => ({ ...x, nome: u.get(chaveLogin(x.nome)) ?? x.nome })) : itens;
+  return itens.map((x) => ({ ...x, nome: nomeCurto(u.get(chaveLogin(x.nome)) ?? x.nome) }));
 }
 
 // ---------- seções de gráficos (usadas na Visão geral e nas abas) ----------

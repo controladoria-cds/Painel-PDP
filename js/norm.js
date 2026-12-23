@@ -86,3 +86,10 @@ export function maisUmDia(iso) {
 export function dataAjustada(dt) {
   return Number(dt.slice(11, 13)) > 10 ? maisUmDia(dt) : dt.slice(0, 10);
 }
+
+// Nome e sobrenome (último); Júnior, Filho e afins levam o sobrenome junto.
+export function nomeCurto(nome) {
+  const p = String(nome ?? "").trim().split(/\s+/);
+  const n = /^(JUNIOR|JÚNIOR|JR\.?|FILHO|NETO|SOBRINHO)$/i.test(p.at(-1)) ? 2 : 1;
+  return p.length > n + 1 ? [p[0], ...p.slice(-n)].join(" ") : p.join(" ");
+}

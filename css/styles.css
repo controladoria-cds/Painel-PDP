@@ -1,6 +1,6 @@
 :root {
   --bg: #eef1f7; --surf: #fff; --surf-2: #f7f9fc; --line: #d8dfea; --ink: #141b2a; --muted: #56627a;
-  --navy: #141b2a; --navy-2: #232d42;
+  --navy: #141b2a; --navy-2: #232d42; --on-navy: #fff;
   --azul: #1b5bc4; --azul-2: #1b5bc4; --azul-3: #a9c2ee; --azul-f: #154a9f; --alerta: #c0392b; --ok: #1b5bc4;
   --r: 8px; --r-c: 10px; --gap: 16px; --trilho: #e8ecf4; --rail: 76px; --menu: 264px; --ease: cubic-bezier(.2, .7, .2, 1);
   color-scheme: light;
