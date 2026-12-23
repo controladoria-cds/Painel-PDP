@@ -9,5 +9,5 @@
 - **Teste local:** `node --test` (Node 22+). Rodar o site: `python -m http.server 8123` na raiz e abrir `http://127.0.0.1:8123`.
 - **Publicar:** push na `main` roda os testes e publica (Settings → Pages → Source: GitHub Actions).
 - **Regras e pendências:** `REGRAS.md`. **Contexto:** `PRODUCT.md`, `DESIGN.md`.
-- **Fora desta versão:** CSVs WYMS (461 MB), rondas, HashData × WYMS, reconciliação com o Excel.
+- **Fora desta versão:** devolução de carga completa/TSP, rondas, HashData × WYMS, reconciliação com o Excel.
 - Biblioteca: SheetJS 0.20.3 em `js/vendor/` (Apache-2.0).
